@@ -263,6 +263,16 @@ class Gameplay(Game):
 
 		surface.fill("#001418")
 
+		#pg_image = pg.image.load("fullmetal.png").convert()
+		#im_width, im_height = pg_image.get_size()
+
+		#scale = min(surface.get_width() / im_width, surface.get_height() / im_height) * 0.8
+
+		#pg_image = pg.transform.smoothscale(pg_image, (round(im_width * scale), round(im_height * scale)))
+
+		# Draw with alpha blending
+		#surface.blit(pg_image, (surface.get_width() // 2 - pg_image.get_width() // 2, surface.get_height() // 2 - pg_image.get_height() // 2))
+
 		if self.snap_to_grid:
 			self.draw_grid(surface, round(self.grid_size))
 
@@ -277,7 +287,7 @@ class Gameplay(Game):
 
 			for j, vertex in enumerate(polygon):
 				v_color = light_color.lerp("white", 0.5 * j / len(polygon))
-				size = 5 + 5 * (j / len(polygon))
+				size = 3 + 3 * (j / len(polygon))
 				pg.draw.circle(surface, v_color, vertex, size)
 
 			if len(polygon) < 3:
