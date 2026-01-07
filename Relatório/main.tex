@@ -373,7 +373,9 @@ Dessa forma, concluímos o embasamento teórico necessário para implementar o a
 
 \subsection{Determinando a Região de Primeiro Contato}
 
-Como discutido acima, a região de primeiro contato \(T_i\) de um polígono \(P_i\) é o conjunto de pontos \(p \in \partial P_i\) tais que o \((i - 1)\)-path até \(p\) toca \(P_i\) pela primeira vez em \(p\). Adicionalmente, sabemoos que \(T_i\) é contínua, delimitada por vértices de \(P_i\) e sempre contém pelo menos uma aresta de \(P_i\) e nunca contém o polígono inteiro. \textcolor{red}{Tentar provar isso...}
+Consideremos um polígono $P_i$. Dado um vértice $v \in T_i$, a região $R(v) \in S_i$ é formada pelos pontos $p \in \mathbb{R}^2$ tais que o $(i-1)$-esimo caminho até $p$ passa por $v$. Dada uma aresta $e \in T_i$, definimos de forma análoga $R(e) \in S_i$ como a união dos pontos $p \in \mathbb{R}^2$ tais que o $(i-1)$-esimo caminho até $p$ passa por $e$. Definimos ainda $R_{\mathrm{passagem}} = \mathbb{R}^2 \setminus \cup_{v \in T_i} R(v) \setminus \cup_{e \in T_i} R(e)$. Dessa forma $R_{\mathrm{passagem}}$, $R(v)$ para todo $v \in T_i$ e $R(e)$ para todo $e \in T_i$ formam uma partição do plano.
+
+Como discutido acima, a região de primeiro contato \(T_i\) de um polígono \(P_i\) é o conjunto de pontos \(p \in \partial P_i\) tais que o \((i - 1)\)-path até \(p\) toca \(P_i\) pela primeira vez em \(p\). Adicionalmente, sabemos que \(T_i\) é contínua, delimitada por vértices de \(P_i\) e sempre contém pelo menos uma aresta de \(P_i\) e nunca contém o polígono inteiro. \textcolor{red}{Tentar provar isso...}
 
 É importante ressaltar que apenas determinar quais vértices de \(P_i\) pertencem a \(T_i\) não é suficiente, pois \(T_i\) pode conter todos os vértices de \(P_i\) e ainda assim ter uma aresta que não pertence a \(T_i\). Por esse motivo, buscamos determinar o primeiro e o último vértice de \(P_i\) que pertencem a \(T_i\) e então considerar apenas as arestas entre esses dois vértices. 
 
@@ -593,10 +595,9 @@ Na seção anterior, descrevemos uma maneira de localizar um ponto \(p\) na part
 
 Essencialmente, sejam \(v^1, \dots, v^n\) vértices consecutivos de \(T_i\) em sentido anti-horário. Para determinar se um ponto \(p\) pertence à \textbf{alguma} região de vértice desses vértices ou à alguma região de aresta entre esses vértices, poderíamos verificar cada região de vértice e aresta individualmente, como fizemos na seção anterior. No entanto, também podemos considerar a região de aresta definida pela semi-reta partindo de \(v^1\) até \(v^n\), com raios \(d^1\) e \(d^2\) onde \(d^1\) é o primeiro raio de \(v^1\) e \(d^2\) é o segundo raio de \(v^n\). Note que essa região de aresta contém todas as regiões de vértice e aresta entre \(v^1\) e \(v^n\) e não contém nenhuma outra região de vértice ou aresta. Assim, podemos verificar se \(p\) pertence a alguma região de vértice ou aresta entre \(v^1\) e \(v^n\) simplesmente verificando se \(p\) pertence a essa nova região de aresta. Usando essa ideia, podemos implementar uma busca binária para localizar \(p\) na partição \(S_i\).
 
+A Figura~\ref{problem1-edge-regions} ilustra essa ideia, onde temos quatro regiões de vértice e três regiões de aresta unidas em uma única região de aresta maior. Note que essa nova região de aresta pode ser verificada usando o Algoritmo~\algref{problem1-edge-region-check}, permitindo assim a implementação da busca binária.
 
-A Figura~\ref{problem1-edge-region-union} ilustra essa ideia, onde temos quatro regiões de vértice e três regiões de aresta unidas em uma única região de aresta maior. Note que essa nova região de aresta pode ser verificada usando o Algoritmo~\algref{problem1-edge-region-check}, permitindo assim a implementação da busca binária.
-
-Infelizmente, o Algoritmo~\algref{problem1-edge-region-check} não é suficiente para verificar se um ponto \(p\) pertence a uma região de aresta arbitrária, como a que acabamos de definir, pois a união de regiões de vértice e aresta pode gerar diferentes casos para a região de aresta resultante, dependendo do ângulo entre \(d^1\) e \(d^2\). Por esse motivo, precisamos primeiro estender o Algoritmo~\algref{problem1-edge-region-check} para lidar com esses casos adicionais antes de podermos implementar a busca binária. 
+No entanto, também temos outros casos e infelizmente, o Algoritmo~\algref{problem1-edge-region-check} não é suficiente para verificar se um ponto \(p\) pertence a uma região de aresta arbitrária, como a que acabamos de definir, pois a união de regiões de vértice e aresta pode gerar diferentes casos para a região de aresta resultante, dependendo do ângulo entre \(d^1\) e \(d^2\). Por esse motivo, precisamos primeiro estender o Algoritmo~\algref{problem1-edge-region-check} para lidar com esses casos adicionais antes de podermos implementar a busca binária. 
 
 \begin{figure}[h]
 
@@ -607,84 +608,92 @@ Infelizmente, o Algoritmo~\algref{problem1-edge-region-check} não é suficiente
 		\begin{subfigure}{0.45\textwidth}
 			\centering
 			\includegraphics[width=\linewidth]{Problem1Images/edge-neg-neg.png}
-			\caption{Caption 1}
+			\caption{Ambos raios no lado negativo.}
 		\end{subfigure}
 		\hfill
 		\begin{subfigure}{0.45\textwidth}
 			\centering
 			\includegraphics[width=\linewidth]{Problem1Images/edge-neg-pos.png}
-			\caption{Caption 2}
+			\caption{Primeiro raio no lado negativo e segundo no positivo}
 		\end{subfigure}
 
 		\begin{subfigure}{0.45\textwidth}
 			\centering
 			\includegraphics[width=\linewidth]{Problem1Images/edge-pos-neg.png}
-			\caption{Caption 3}
+			\caption{Primeiro raio no lado positivo e segundo no negativo.}
 		\end{subfigure}
 		\hfill
 		\begin{subfigure}{0.45\textwidth}
 			\centering
 			\includegraphics[width=\linewidth]{Problem1Images/edge-pos-pos.png}
-			\caption{Caption 4}
+			\caption{Ambos raios no lado positivo.}
 		\end{subfigure}
 
-    \caption{Overall caption for the 2×2 grid.}
+    \caption{Possiveis casos na união de regiões de vértice e aresta.}
+    \label{problem1-edge-regions}
 	\end{minipage}
 
-\end{figure}
-
-\begin{figure}
-	\centering
-	\vspace{-1em} % adjust vertical alignment if needed
-	\includegraphics[width=0.68\textwidth]{Problem1Images/edge-regions.png}
-	\caption{Casos possíveis para região de aresta.}
-	\label{problem1-edge-regions}
 \end{figure}
 
 Essencialmente existem 4 casos possíveis para uma região de aresta, dependendo do ângulo entre as direções \(d^1\) e \(d^2\). A Figura \ref{problem1-edge-regions} ilustra esses casos. Para sabermos com qual caso estamos lidando, definimos \(w = v - u\) e calculamos os produtos vetoriais \(c_1 = w \times d^1\) e \(c_2 = w \times d^2\). Agora, temos os seguintes casos:
 
 \begin{itemize}
 
-	\item \(c_1 \le 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{ambas arestas no lado negativo}, que é o caso tradicional que aparece na partição \(S_i\). Nesse caso, verificamos se \(p\) está entre as semi-retas e a aresta \((u, v)\) usando produtos vetoriais.
+	\item \(c_1 \le 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{ambas arestas no lado negativo} (Caso (a)), que é o caso tradicional que aparece na partição \(S_i\).
 	
-	\item \(c_1 \le 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{aresta anterior no lado negativo e aresta posterior no lado positivo}, o \textit{Caso 1} na figura. Nesse caso, dividimos a região de aresta em duas regiões de vértice, definidas por \((u, d^1, u - v)\) e \((v, u - v, d^2)\), então verificamos se o ponto está em qualquer uma das duas.
+	\item \(c_1 \le 0 \land c_2 \ge 0\): Esse é o caso em que temos \textbf{aresta anterior no lado negativo e aresta posterior no lado positivo} (Caso (b)). 
 	
-	\item \(c_1 \le 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{aresta anterior no lado positivo e aresta posterior no lado negativo}, o \textit{Caso 2} na figura. Nesse caso, dividimos a região de aresta em duas regiões de vértice, definidas por \((u, d^1, v - u)\) e \((v, v - u, d^2)\), então verificamos se o ponto está em qualquer uma das duas.
+	\item \(c_1 \ge 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{aresta anterior no lado positivo e aresta posterior no lado negativo} (Caso (c)). 
 	
-	\item \(c_1 \le 0 \land c_2 \le 0\): Esse é o caso em que temos \textbf{ambas arestas no lado positivo}. Nesse caso, simplesmente verificamos se o ponto não pertence ao complemento da região, ou seja, verificamos se \(p\) não pertence à região de aresta definida por \((v, u, d^2, d^1)\).
+	\item \(c_1 \ge 0 \land c_2 \ge 0\): Esse é o caso em que temos \textbf{ambas arestas no lado positivo}. 
 \end{itemize}
 
 Dessa forma, conseguimos verificar se um ponto pertence a uma região de aresta usando o procedimento de verificação de regiões de vértice. Agora podemos implementar o procedimento completo no algoritmo \algref{PontoEmAresta}.
 
 \begin{algorithm}
-\alglabel{PontoEmAresta}
-\caption{PontoEmAresta(\(p\), \(u\), \(v\), \(d^1, d^2\)) \\
-Verifica se o ponto \(p\) está na região de aresta associada à aresta \(e = (u, v)\) delimitada pelas direções \(d^1\) e \(d^2\)}
 
-// Se vértices são muito próximos, tratamos a região de aresta \\
-// como uma região de vértice. \\
+\alglabel{problem1-edge-region-check2}
+\caption{PontoEmAresta}
+\Input{\(p\), \(u\), \(v\), \(d^1\), \(d^2\)}
+\Output{\texttt{true} se \(p\) pertence à região de aresta associada a \((u, v)\) delimitada por \(d^1\) e \(d^2\), \texttt{falso} caso contrário.}
+
 \If {\(\abs{u - v} < 10 ^ {-8}\)} {
 	\Return {} PontoEmVértice(\(p\), \(v\), \(d^2\), \(d^1\))
 }
 
-\(w \leftarrow v - u\) \\
-\(c_1 \leftarrow d^1 \times w\) \\
-\(c_2 \leftarrow w \times d^2\) \\
+\If {\(\abs{d^1 - d^2} < 10 ^ {-8}\)} {
+	\Return {} \texttt{false}
+}
 
-\If {\(c_1 \le 0 \land c_2 \le 0\)} {
-	\Return{} \((d^1 \times (p - u) \ge 0) \land ((p - u) \times d^2 \le 0) \land ((v - u) \times (p - u) \le 0)\)
-}
-\ElseIf {\(c_1 \le 0 \land c_2 > 0\)} {
-	\Return{} PontoEmVértice(\(p\), \(u\), \(d^1\), \(u - v\)) \(\lor\) PontoEmVértice(\(p\), \(v\), \(u - v\), \(d^2\))
-}
-\ElseIf {\(c_1 > 0 \land c_2 \le 0\)} {
-	\Return{} PontoEmVértice(\(p\), \(u\), \(d^1\), \(v - u\)) \(\lor\) PontoEmVértice(\(p\), \(v\), \(v - u\), \(d^2\))
+\If {\((v - u) \times d ^ 1 < 0\)} {
+	\If {\((v - u) \times d ^ 2 < 0\)} {
+		\Return {} \(d ^ 1 \times (p - u) \ge 0 \land d ^ 2 \times (p - v) \le 0 \land (v - u) \times (p - u) \le 0\)
+	}
+	\Else {
+		\If {\((v - u) \times (p - u) < 0\)} {
+			\Return {} \(d ^ 1 \times (p - u) \ge 0\)
+		}
+		\Else {
+			\Return {} \(d ^ 2 \times (p - v) \le 0\)
+		}
+	}
 }
 \Else {
-	\Return{} \(\lnot\) PontoEmAresta(\(p\), \(v\), \(u\), \(d^2\), \(d^1\))
+	\If {\((v - u) \times d ^ 2 < 0\)} {
+		\If {\((v - u) \times (p - u) < 0\)} {
+			\Return {} \(d ^ 2 \times (p - v) \le 0\)
+		}
+		\Else {
+			\Return {} \(d ^ 1 \times (p - u) \ge 0\)
+		}
+	}
+	\Else {
+		\Return {} \(d ^ 1 \times (p - u) > 0 \lor d ^ 2 \times (p - v) < 0 \lor (v - u) \times (p - u) < 0\)
+	}
 }
 
 \end{algorithm}
+
 
 \subsubsection{Localização Eficiente de Pontos na Partição}
 
