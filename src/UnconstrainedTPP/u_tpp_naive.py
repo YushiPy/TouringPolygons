@@ -213,14 +213,14 @@ class Solution:
 			last = self.query(vertex, i - 1)
 			diff = vertex - last
 
-			ray1 = diff.reflect((vertex - before).perpendicular()).normalize()
-			ray2 = diff.reflect((vertex - after).perpendicular()).normalize()
+			ray1 = diff.reflect((vertex - before).perpendicular())
+			ray2 = diff.reflect((vertex - after).perpendicular())
 
 			if not first_contact[j - 1]:
-				ray1 = diff.normalize()
+				ray1 = diff
 
 			if not first_contact[j]:
-				ray2 = diff.normalize()
+				ray2 = diff
 
 			result.append((ray1, ray2))
 
