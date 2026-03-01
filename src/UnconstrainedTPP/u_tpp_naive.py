@@ -148,9 +148,6 @@ from collections.abc import Sequence
 
 def tpp_solve(start: tuple[float, float], target: tuple[float, float], polygons: Sequence[Sequence[tuple[float, float]]]) -> list[tuple[float, float]]:
 
-	cones: list[list[tuple[Vector2, Vector2]]] = []
-	first_contact: list[list[bool]] = []
-
 	def query_full(point: Vector2, i: int) -> list[Vector2]:
 		"""
 		Returns the `i`-path to `point`.
@@ -263,8 +260,8 @@ def tpp_solve(start: tuple[float, float], target: tuple[float, float], polygons:
 
 		return result
 
-	first_contact = []
-	cones = []
+	first_contact: list[list[bool]] = []
+	cones: list[list[tuple[Vector2, Vector2]]] = []
 
 	for i in range(1, len(polygons) + 1):
 		first_contact.append(get_first_contact_region(i))
