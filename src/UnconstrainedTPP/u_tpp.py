@@ -14,7 +14,7 @@ type Vector2 = tuple[float, float]
 type Polygon2 = Sequence[Vector2]
 
 # Magic number to switch between binary search and linear search in point location.
-BINARY_SEACH_THRESHOLD = 25
+BINARY_SEACH_THRESHOLD = 5
 
 # Vector operations
 
@@ -285,36 +285,47 @@ def tpp_solve(start: tuple[float, float], target: tuple[float, float], polygons:
 		so the caller should check for that and return -1 if it's not in the first contact region.
 		"""
 
-		def check(l: int, r: int) -> bool:
 
-			v1 = polygon[l // 2]
-			v2 = polygon[r // 2]
-			ray1 = get_cone(i, l // 2)[l % 2]
-			ray2 = get_cone(i, r // 2)[r % 2]
+		def check_vertex(j: int) -> bool:
+			"""Checks if `point` is in the cone of vertex `j` of polygon `i`."""
+			return point_in_cone(point, polygon[j], *get_cone(i, j))
+
+		def check_edge(l: int, r: int) -> bool:
+			"""Checks if `point` is in any of the regions of edges `l` to `r`, inclusive."""			
+
+			r_index = (r + 1) % len(polygon)
+
+			v1 = polygon[l]
+			v2 = polygon[r_index]
+			ray1 = get_cone(i, l)[1]
+			ray2 = get_cone(i, r_index)[0]
 
 			return point_in_edge2(point, v1, v2, ray1, ray2)
-		
+
 		polygon = polygons[i]
 
 		left = 0
-		right = 2 * len(polygon) - 1
+		right = len(polygon) - 1
 		
-		if check(right, left):
-			return right
+		if check_vertex(0):
+			return 0
 		
-		while left + 1 != right:
+		while left != right:
 
 			mid = (left + right) // 2
 
-			if check(left, mid):
+			if check_vertex(mid + 1):
+				return 2 * (mid + 1)
+			
+			if check_edge(left, mid):
 				right = mid
 			else:
-				left = mid
-
-		if not check(left, right):
+				left = mid + 1
+		
+		if not check_edge(left, right):
 			raise ValueError("Point is not located in any cone or edge.")
 
-		return left
+		return 2 * left + 1
 
 	def locate_point(point: Vector2, i: int) -> int:
 		"""
