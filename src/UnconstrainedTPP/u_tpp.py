@@ -14,7 +14,7 @@ type Vector2 = tuple[float, float]
 type Polygon2 = Sequence[Vector2]
 
 # Magic number to switch between binary search and linear search in point location.
-BINARY_SEACH_THRESHOLD = 25
+BINARY_SEACH_THRESHOLD = 5
 
 # Vector operations
 
@@ -141,22 +141,20 @@ def point_in_edge2(point: Vector2, vertex1: Vector2, vertex2: Vector2, ray1: Vec
 	p1 = vector_sub(point, vertex1)
 	p2 = vector_sub(point, vertex2)
 	
+	rp1 = vector_cross(ray1, p1) >= 0
+	rp2 = vector_cross(ray2, p2) <= 0
+	dp = vector_cross(dv, p1) <= 0
+
 	if vector_cross(dv, ray1) < 0:
 		if vector_cross(dv, ray2) < 0:
-			return vector_cross(ray1, p1) >= 0 and vector_cross(ray2, p2) <= 0 and vector_cross(dv, p1) <= 0
+			return rp1 and rp2 and dp
 		else:
-			if vector_cross(dv, p1) < 0:
-				return vector_cross(ray1, p1) >= 0
-			else:
-				return vector_cross(ray2, p2) <= 0
+			return rp1 if dp else rp2
 	else:
 		if vector_cross(dv, ray2) < 0:
-			if vector_cross(dv, p2) < 0:
-				return vector_cross(ray2, p2) <= 0
-			else:
-				return vector_cross(ray1, p1) >= 0
+			return rp2 if dp else rp1
 		else:
-			return vector_cross(ray1, p1) >= 0 or vector_cross(ray2, p2) <= 0 or vector_cross(dv, p1) <= 0
+			return rp1 or rp2 or dp
 
 
 # Cleanup functions
@@ -285,10 +283,9 @@ def tpp_solve(start: tuple[float, float], target: tuple[float, float], polygons:
 		so the caller should check for that and return -1 if it's not in the first contact region.
 		"""
 
-
 		def check_vertex(j: int) -> bool:
 			"""Checks if `point` is in the cone of vertex `j` of polygon `i`."""
-			return point_in_cone(point, polygon[j], *get_cone(i, j))
+			return point_in_cone2(point, polygon[j], *get_cone(i, j))
 
 		def check_edge(l: int, r: int) -> bool:
 			"""Checks if `point` is in any of the regions of edges `l` to `r`, inclusive."""			
@@ -306,10 +303,10 @@ def tpp_solve(start: tuple[float, float], target: tuple[float, float], polygons:
 
 		left = 0
 		right = len(polygon) - 1
-		
+				
 		if check_vertex(0):
 			return 0
-		
+
 		while left != right:
 
 			mid = (left + right) // 2
