@@ -1225,21 +1225,12 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
         };
         // Subgradient cuts (paper 1, Lemma 4.3): with u_in and u_out the
         // last nonzero segment before the anchor x and the first one after it,
-        // every minimizer y has (u_in - u_out).(y - x) <= 0 when every other
-        // polygon visited at x contains x in its interior (in particular when
-        // none is), and a piece whose two ends lie strictly beyond is
-        // discarded. The next end is the middle of the longest run of ends
-        // still needed, so each cut removes at least half of it.
-        auto strictly_inside=[&](const P &x,const Polygon &r) {
-            const size_t n=r.size();
-            if(n<3)return false; // a point or a segment has no interior
-            for(size_t e=0;e<n;++e) {
-                if constexpr(std::is_same_v<S,double>) {
-                    if(exact_orientation(r[e].external(),r[(e+1)%n].external(),x.external())<=0)return false;
-                } else if((r[(e+1)%n]-r[e]).cross(x-r[e])<=0)return false;
-            }
-            return true;
-        };
+        // u_in - u_out is a subgradient of F_i at x whenever F_i(x) > 0 (drop
+        // the polygons visited at x at both ends: the shorter TPP bounds F_i
+        // from below and equals it at x), so every minimizer y has
+        // (u_in - u_out).(y - x) <= 0, and a piece whose two ends lie strictly
+        // beyond is discarded. The next end is the middle of the longest run
+        // of ends still needed.
         for(;;) {
             detail::cycle_checkpoint();
             size_t best_start=0,best_length=0;
@@ -1263,9 +1254,6 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             while(after!=anchor&&q[after]==x)after=(after+1)%k;
             while(before!=anchor&&q[before]==x)before=(before+k-1)%k;
             if(after==anchor||before==anchor)continue;
-            bool interior=true;
-            for(size_t i=0;i<k&&interior;++i)if(i!=anchor&&q[i]==x)interior=strictly_inside(x,p[i]);
-            if(!interior)continue;
             try {
                 std::vector<int> side(n_points);
                 for(size_t w=0;w<n_points;++w)side[w]=w==v||points[w].point==x?0:direction_support_sign(x-q[before],q[after]-x,points[w].point-x);
