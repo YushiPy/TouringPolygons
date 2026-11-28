@@ -134,7 +134,7 @@ def step_check(context: Context) -> dict:
 	return paper1.step_check(context)
 
 
-LARGE_KS = {"disjoint": (4, 8, 16, 32, 64), "intersecting": (8, 16, 32, 64)}
+LARGE_KS = {"disjoint": (4, 8, 16, 32, 64), "intersecting": (4, 8, 16, 32, 64)}
 LARGE_MS = (64, 512, 4096, 32768)
 LARGE_SEEDS = 3
 
@@ -144,7 +144,8 @@ def large_cycle_instances(smoke: bool) -> list[dict]:
 	referee's request R5c): the polygons of paths-fine (hulls of m points on an
 	ellipse, grid 2^-30) on a ring in cyclic order, consecutive centers 2.4 apart
 	(disjoint, no radial shift) or 1.1 apart with a radial shift in [-0.3, 0.3]
-	(intersecting). With k >= 8 the intersecting ring has no common point."""
+	(intersecting). No ring with k = 4 to 64 has a common point (checked 28/11;
+	k = 4 joined the intersecting family on 28/11)."""
 	import math
 	ks = {"disjoint": (4, 8), "intersecting": (8,)} if smoke else LARGE_KS
 	ms, seeds = ((64, 512), 1) if smoke else (LARGE_MS, LARGE_SEEDS)

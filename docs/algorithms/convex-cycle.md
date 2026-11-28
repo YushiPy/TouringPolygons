@@ -1023,25 +1023,35 @@ quadratic in `m`. Four changes remove both costs. None of them changes what is
 accepted: every cycle still passes the exact certificate.
 
 1. **Subgradient cuts** (`search_cycle` and `search_intersecting_boundaries`,
-   both arithmetics). If the anchored route at `x` has nonzero segments at
-   `x`, then `g = u_in - u_out` is a subgradient of `F_i` at `x`: by the
-   optimality conditions of the anchored TPP (Lemma 2.1 of paper 1), moving
-   the anchor to `y` changes the route length by at least `g.(y-x)`. So every
-   minimizer `y` has `g.(y-x) <= 0`. A piece whose two ends lie strictly
-   beyond that line holds no minimizer and is discarded; the side test is
-   `direction_support_sign`, exact without square roots. The next end to
-   evaluate is the middle of the longest run of ends still needed, so a cut
-   removes at least half of that run. The cut is skipped when a neighbouring
-   contact coincides with the anchor and that contact's polygon has `x` on
-   its boundary. When every polygon visited at `x` contains `x` in its
-   interior, `u_in` and `u_out` are taken from the last nonzero segment
-   before `x` and the first one after it: the route through the nearest other
-   visit points bounds `F_i` from above near `x` and touches it at `x`, so
-   `F_i` is differentiable there with that gradient (the argument of Lemma 4.2
-   of paper 1 in the plane), and the gradient inequality gives the cut. On disjoint polygons every route has nonzero
-   segments at its anchor, so the number of evaluated ends is logarithmic in
-   `m` whenever the cuts are not degenerate. Pieces that survive are searched
-   as before (closed-form step, bisection, simplest rational).
+   both arithmetics; paper 1, Lemma 4.3). Let `x` be an anchor with
+   `F_i(x) > 0`, and `u_in`, `u_out` the unit vectors of the last nonzero
+   segment of its anchored route, which ends at `x`, and of the first, which
+   starts at `x`. Then `g = u_in - u_out` is a subgradient of `F_i` at `x`.
+   Proof: drop the polygons that the route visits at `x` before its first
+   nonzero segment and after its last one. The TPP `G` through the others
+   satisfies `G <= F_i` everywhere and `G(x) = F_i(x)`, its route at `x` has
+   nonzero first and last segments, and the optimality conditions (Lemma 2.1)
+   with the dual bound (Lemma 3.1) at both endpoints give
+   `G(y) >= G(x) + g.(y-x)`. So every minimizer `y` has `g.(y-x) <= 0`. A
+   piece whose two ends lie strictly beyond that line holds no minimizer and is
+   discarded; the side test is `direction_support_sign`, exact without square
+   roots. The next end is, among the longest runs of consecutive ends still
+   needed, the one whose first end comes first, at position `floor(L/2)` of a
+   run of `L` ends. Until 2026-11-28 the intersecting search cut only when
+   every polygon visited at `x` contained `x` in its interior (51e8790), and
+   before that only when no polygon was visited at `x` (4a8e7fc); the referee
+   of review 8 pointed out that the lemma needs neither. Pieces that survive
+   are searched as before (closed-form step, bisection, simplest rational).
+
+   **Ablation (Mac, 2026-11-28,** `benchmarks/workspace/experiments/cut-ablation/`**,**
+   default configuration, the modes alternated per instance). On the 81 rings
+   with `m <= 4096`, the cuts take the anchored TPPs from 74046 to 577 (at
+   most 4111 per ring to at most 24) and the time by 10.7 in geometric mean;
+   with `m = 4096`, 155 s to 1.8 s on the disjoint rings and 992 s to 6.8 s on
+   the intersecting ones, all bounds identical. On the 1638 cycles of paper 1
+   they save 9% of the anchored TPPs (5340 to 4858) and 2.6% of the time.
+   Cutting at every end instead of only at interior ones changes nothing on
+   the rings and saves 11 anchored TPPs on the corpus, with the same bounds.
 2. **Splitting by a grid** (`split_edge`). The edges of the other polygons go
    into a uniform grid of at most 4096 cells per side over the searched
    polygon's bounding box, by their bounding boxes widened by a relative
@@ -1107,7 +1117,8 @@ fell back to the exact TPP when the rebuild failed. Membership changes only on
 the boundary of another polygon. A vertex in the interior of every other
 polygon that contains it is now tested by the signs along its two edges, with
 the nonzero segments next to the anchor (same differentiability argument as
-the cut above), and the cut is made there too. The two rings now take 0.72 and
+the cut above), and the cut is made there too (since 2026-11-28 at every
+end). The two rings now take 0.72 and
 2.0 s (Mac), with 15 and 5 anchored TPPs and the same exact optimum; Gurobi
 took 4.7 and 22 s on dantzig. On the 1638 cycles of paper 1 the exact bounds are
 identical and the time is unchanged (geometric mean 1.00, the two binaries
@@ -1133,7 +1144,8 @@ bound), and `benchmarks/tpp.py paper1-experiments` summarizes it as
 
 The steps `cycles-large` and `cycles-large-tolerant` of `paper1-experiments`
 (profiles `paper` and `cycles`) run the rings: disjoint `k = 4..64`,
-intersecting `k = 8..64` (`k >= 8` leaves no common point), `m = 64, 512,
+intersecting `k = 4..64` (since 2026-11-28; until then `k = 8..64`, with
+no reason for leaving `k = 4` out, and no ring has a common point), `m = 64, 512,
 4096, 32768`, three seeds, centers 2.4 apart without radial shift (disjoint)
 or 1.1 apart with a radial shift up to 0.3 (intersecting).
 
