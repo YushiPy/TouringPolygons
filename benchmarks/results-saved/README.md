@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-50ce2b7-2026-11-29](paper1-dantzig-50ce2b7-2026-11-29/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com o corte em toda ponta (Lema 4.3 sem hipótese de interior) e k = 4 nos anéis intersectantes (50ce2b7); substitui a 51e8790 no artigo. Resumo [abaixo](#paper1-dantzig-50ce2b7-2026-11-29). |
 | [paper1-dantzig-51e8790-2026-11-28](paper1-dantzig-51e8790-2026-11-28/summary.json) | Tudo o que o artigo 1 usa, na dantzig, depois da correção das âncoras em vértices dentro de outros polígonos (51e8790); substitui a 4a8e7fc no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-51e8790-2026-11-28). |
 | [paper1-dantzig-4a8e7fc-2026-11-27](paper1-dantzig-4a8e7fc-2026-11-27/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com os cortes por subgradiente na busca da fronteira (4a8e7fc), a linha base exata "Gurobi + certificado" e os anéis grandes (`cycles-large`, `cycles-large-tolerant`; até k=64 e m=32768). Tabelas por instância dos anéis em [`cycles-large-per-instance.csv`](paper1-dantzig-4a8e7fc-2026-11-27/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-4a8e7fc-2026-11-27/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-4a8e7fc-2026-11-27). |
 | [paper1-dantzig-3df4d85-2026-11-18](paper1-dantzig-3df4d85-2026-11-18/summary.json) | Tudo o que o artigo 1 usa, numa só revisão e numa só máquina, na dantzig (`--profile paper`, que desde 3df4d85 inclui a tabela de muitos vértices, a escala e as três construções com interseções): caminhos gerados, grade fina e construções, muitos vértices, fallback racional e construções exatas, muitos alvos, propostas, os 1638 ciclos nos modos exato e tolerante e a escala. Medianas por instância em [`paths-random-per-instance.csv`](paper1-dantzig-3df4d85-2026-11-18/paths-random-per-instance.csv), [`paths-fine-per-instance.csv`](paper1-dantzig-3df4d85-2026-11-18/paths-fine-per-instance.csv), [`vertex-scaling-fine-per-run.csv`](paper1-dantzig-3df4d85-2026-11-18/vertex-scaling-fine-per-run.csv), [`cycles-per-instance.csv`](paper1-dantzig-3df4d85-2026-11-18/cycles-per-instance.csv), [`cycles-tolerant-per-instance.csv`](paper1-dantzig-3df4d85-2026-11-18/cycles-tolerant-per-instance.csv) e [`paths-scaling-per-instance.csv`](paper1-dantzig-3df4d85-2026-11-18/paths-scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-3df4d85-2026-11-18). |
@@ -36,6 +37,35 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-50ce2b7-2026-11-29
+
+**Pergunta.** A rodada de 51e8790 com as mudanças da revisão 8: o corte por
+subgradiente em toda ponta de peça (Lema 4.3 vale para toda rota ancorada de
+comprimento positivo) e k = 4 nos anéis intersectantes, que tinham ficado de
+fora sem motivo. Substitui `paper1-dantzig-51e8790-2026-11-28` no artigo.
+
+**Formulação.** A mesma de 51e8790: `python3 benchmarks/tpp.py
+paper1-experiments --profile paper --workers 8` na dantzig, commit 50ce2b7
+(main, árvore limpa), das 12h44 às 14h01 de 28/11, carga inicial 1,23
+(3,93 e 5,02). 120 anéis (108 + 12 com k = 4).
+
+**Resultados.**
+- **Ótimos exatos idênticos** aos de 51e8790 nos 1638 ciclos do corpus e nos
+  108 anéis em comum. Os caminhos não mudaram.
+- **Corpus:** um ciclo a mais no Passo 3 (`random_mixed_square_n020_seed20018-k8`,
+  1,7 ms contra 0,6 ms): em binary64, um corte com a rota aproximada descartou
+  a peça do ótimo, e o Passo 3 o achou. Gurobi/nosso 7,58× (exato) e 37,9×
+  (tolerante).
+- **Anéis:** 120 fechados nos dois modos, todos no Passo 2. Exato mais rápido
+  que o Gurobi em 110 (60/60 disjuntos, 50/60 intersectantes). TPPs ancorados:
+  mediana 6, máximo 37; 15 sondagens e 19 recuperações racionais, todas em três
+  anéis com k = 4. Gurobi + certificado: 92/120.
+- O Gurobi errou o ótimo em 1,7e-5 (para cima) no anel intersectante k = 4,
+  m = 4096, s2; nos outros, no máximo 8,9e-7.
+
+**Limitações.** As de 51e8790. Nos anéis com k = 4 o Gurobi é mais rápido em
+alguns (m = 4096: 0,37 e 1,96 s nossos contra 0,08 e 0,17 s).
 
 ## paper1-dantzig-51e8790-2026-11-28
 
