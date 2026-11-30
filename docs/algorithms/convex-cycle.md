@@ -981,6 +981,29 @@ immediate exact TPP closed at the first anchor: the binary64 search now
 visits more anchors before ending (1 → 4 TPPs in two of them). The losses
 that remain come from many binary64 TPPs per cycle (22–63 in the worst).
 
+**Bisection toward an end (2026-11-30).** Over the corpus and the rings with
+m ≤ 4096, 162 pieces are bisected, almost all with fewer than 10 probes; two
+take 72 and 43 (berlin_n005 seed 3094 k = 4, barcelona_n030 seed 1663
+k = 8). In both, every closed-form step proposes a point beyond the same end
+of the bracket, on the side the derivative sign points to, and the minimum on
+the piece lies next to that end (berlin: 80 ulps from a crossing one ulp
+before a vertex). `F` is convex, so if the descriptor held up to the end, `F`
+would decrease to it; bisection instead halves the bracket from 1 down to an
+ulp. Now, while the last closed-form step points that way, every other
+bisection probe lies at the geometric mean of the largest and the smallest
+distance from that end: the bracket width, and the least change of `t` that
+moves the binary64 point `a + t e` (an ulp of a coordinate over that
+coordinate of `e`; near `t = 0` the ulp of `t` itself is subnormal and far
+below it). A minimum next to the end is reached in `O(log log)` probes, and
+otherwise the midpoints still halve the bracket, at most twice as slowly. A
+proposal beyond the other end contradicts the sign, so that descriptor does
+not hold there, and the bisection stays plain. The bisection also stops when
+the midpoint is the same binary64 point as an end of the bracket. Two
+simpler rules failed: probing one ulp inside the end only helps when the
+minimum is exactly at the end (berlin's is 80 ulps away), and taking the
+geometric mean with the ulp of `t` sends barcelona, whose end is `t = 0`,
+through hundreds of subnormal probes (49 → 125 TPPs).
+
 `method_step` reports the step that returned (1, 2 or 3), `exact_contacts`
 and `exact_certificate` the exact cycle and its certificate, and the counters
 `anchored_solves`, `bisection_probes`, `closed_form_steps`,
@@ -994,7 +1017,8 @@ binary64 boundary search alone, as before.
 non-optimal anchored route without throwing; the search then misses the
 optimum and Step 3 runs. A piece whose closed-form steps all fail is
 bisected down to binary64 resolution, about 50 to 100 probes; since
-2026-11-20 pivots make this rare (next section). Both cost time only. The default path (sweeps
+2026-11-20 pivots make this rare (next section), and since 2026-11-30 a
+minimum next to an end is reached by geometric probes (above). Both cost time only. The default path (sweeps
 first, `refine_contacts=true`) is unchanged. `prepare_cycle_polygons`
 compares exact bounding boxes before the separating-axis test, with the same
 answer. Tests: `boundary_anchor_method` in `tpp-convex-cycle-tests` runs the
@@ -1160,10 +1184,12 @@ accepted: every cycle still passes the exact certificate.
    empty; the program runs on those regions alone first, and on all of them
    only when they have a common point. This changes the time, not the answer.
 
-Rational block proposals (`move_zero_blocks`) also use the binary64
-`intersect_convex` of the previous section, through the `proposal` argument
-of `CycleRefinement::intersect`. Its region only proposes contacts, which are
-rebuilt and certified exactly afterwards.
+Rational block proposals (`move_zero_blocks`) also use `intersect_convex` of
+the previous section, through the `proposal` argument of
+`CycleRefinement::intersect`. Its region only proposes contacts, which are
+rebuilt and certified exactly afterwards. Until 2026-11-30 it ran in rational
+arithmetic; since then the binary64 version proposes it (see "Exact
+construction without gcds" below).
 
 On the Mac, one repetition per instance, `k` polygons of `m` vertices each,
 one seed (s0, `benchmarks/workspace/experiments/r5-baseline/`):
@@ -1203,6 +1229,69 @@ descriptor although the vertex was no minimizer. Keeping that rebuild but not
 the exact TPP after it restores the count (5673) and the corpus time, but the
 two rings then take 9.8 and 7.1 s, since each failed rebuild runs the exact
 certificate on polygons of 32768 vertices.
+
+**Exact construction without gcds (2026-11-30).** Profiles on the Mac
+(campaign `time-breakdown/recovery`, local) showed that on the intersecting
+rings, and in the rebuilds of small cycles, most of the time went to rational
+arithmetic whose results were already determined by cheaper means. Each
+change below gives the same result as before, which was checked call by call
+over the corpus and the rings with m ≤ 4096 (both versions run on every call
+in a checking build), so the cycles proposed and certified are unchanged.
+
+1. **Block regions guided by binary64** (`intersect_binary_guided`, for two
+   regions of at least 32 vertices). The rational `intersect_convex` cost
+   `O((m+n) log n)` rational operations per block; it took 70% of the time on
+   the ring k = 4, m = 4096, s2. The binary64 `intersect_convex` now gives the
+   combinatorics: which vertices are kept and which edges cross. Only the
+   crossings are computed in rationals, and the result is checked exactly:
+   every kept vertex of one region lies in the other (fans of exact
+   orientations of binary64 points), every crossing lies on both its edges,
+   and the output turns left everywhere and winds once. Each output edge then
+   lies on the boundary of one region and inside the other, so on the
+   boundary of the intersection, and a simple closed curve inside the
+   boundary of a convex region is that whole boundary. Regions that only
+   touch (a shared wall, frequent on the city instances) fail the check and
+   take the exact clip, as do separated or empty ones. For regions under 32
+   vertices the guided version was no faster (the touching cases dominate),
+   so they keep the clip.
+2. **Coordinate updates in `O(log m)` exact operations**
+   (`coordinate_chord`, rationals, at least 32 vertices). When `[a,b]` meets
+   the polygon, `chord`'s binary searches propose the entering and leaving
+   edges; a point of the line on an edge whose halfplane it enters lies in
+   the polygon, so its parameter is the chord's lower end, and each proposed
+   edge is checked to hold its point. Otherwise the located last-step
+   feature (`locate`, guided by binary64) is checked as in the loop
+   (`checked_feature`). A feature that passes is first-order optimal for
+   `|x-a|+|x-b|`, which is convex, so its point minimizes it over the
+   polygon; off `[a,b]` that minimizer is unique (the smallest ellipse with
+   foci `a`, `b` touching the polygon touches it at one point), so exactly one
+   feature passes and the loop returns it. Anything else falls back to the
+   loop. On the ring k = 4, m = 4096, s2 the straight contacts restored by
+   `close` took 58% of the remaining time.
+3. **Homogeneous integers in `close`** (rationals). Reflections and line
+   crossings are computed on points `(x/w, y/w)` with integer `x, y, w` and
+   `w > 0`: a reflection and a crossing (the cross product of two projective
+   lines, whose `w` is the old determinant times a positive factor) are
+   polynomial, with no gcd per operation, and common powers of two are
+   removed. A point becomes a rational only where `close` stores it. In the
+   rebuilds of small cycles, gcds took about two thirds of `close`; the same
+   idea already served the certificate (`cycle_zero_certificate.h`).
+4. **Chord bounds without divisions** (`coordinate_linear`, rationals, at
+   least 3 vertices): each bound `-offset/slope` is kept as an integer
+   fraction with positive denominator and compared by cross multiplication;
+   only the two that bound the chord become rationals.
+5. **Clock reads** (`intersecting_maps.cpp`). `build_vertex` read the clock
+   before testing whether the cone was already built, and the trail of a
+   virtual source read it at every level of its recursion. On the rings with
+   k = 64, m = 64, `steady_clock::now` took half the time. Now an actual cone
+   build reads it once, and a query's caller once per query.
+
+Measured on the Mac against the binary of the trace rule (two binaries
+alternated case by case, three repetitions, median): on the 1638 cycles of
+paper 1, geometric mean 0.937 of the time (383.8 → 343.8 ms in all); on the
+90 rings with m ≤ 4096, 0.846 (11.0 → 7.6 s), with the intersecting rings
+k = 4, m = 4096 at 0.19 and 0.35 and the k = 64 rings at 0.5–0.68. Exact
+optima and recoveries are identical in both sets.
 
 **Gurobi with the exact certificate** (`tpp_convex_certify_cycle_proposal`,
 `cycle.h`). This is the exact baseline of review 7 (R5b): Gurobi's points are
@@ -1674,7 +1763,11 @@ unfinished construction. A caller with an inherited lower bound can keep the
 maximum of that bound and the returned certificate. No tolerance, rational
 truncation or acceptance epsilon is introduced. Checkpoints cannot preempt one
 GMP operation or an external decomposition, so this remains a cooperative
-budget, not a guarantee of a hard wall-clock ceiling.
+budget, not a guarantee of a hard wall-clock ceiling. In the intersecting
+maps an actual cone build reads the clock, and a lookup of a cone already
+built does not; a virtual-source query reads it once through its caller, not
+at each level of its recursion (2026-11-30: on rings with k = 64 the clock
+had taken half the time).
 
 The result exposes exclusive construction, certification and rational-recovery
 seconds. All certificate work is attributed to certification even while called
