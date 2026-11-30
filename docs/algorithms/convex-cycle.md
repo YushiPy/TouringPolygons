@@ -942,6 +942,16 @@ deciding with exact predicates whether a crossing falls on an end of the
 edge (the spurious piece then remains, with derivative signs that are noise
 next to the crossing).
 
+On dantzig (2bd9e80 against 50ce2b7, results-saved
+`paper1-dantzig-2bd9e80-2026-11-30`) the exact optima are identical on all
+cycles and rings in both modes; exact recoveries drop from 279 to 4 on the
+corpus and from 19 to 0 on the rings; the cycles that had them take 0.62 of
+the time and the others 1.01; losses to Gurobi drop from 37 to 23 on the
+corpus and from 10 to 9 on the rings. Deferral costs a few cycles where the
+immediate exact TPP closed at the first anchor: the binary64 search now
+visits more anchors before ending (1 → 4 TPPs in two of them). The losses
+that remain come from many binary64 TPPs per cycle (22–63 in the worst).
+
 `method_step` reports the step that returned (1, 2 or 3), `exact_contacts`
 and `exact_certificate` the exact cycle and its certificate, and the counters
 `anchored_solves`, `bisection_probes`, `closed_form_steps`,

@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-2bd9e80-2026-11-30](paper1-dantzig-2bd9e80-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com blocos quase coincidentes na reconstrução e os TPPs ancorados exatos adiados para o fim do Passo 2 (2bd9e80, branch `deferred-recoveries`). Mesmos arquivos; resumo [abaixo](#paper1-dantzig-2bd9e80-2026-11-30). |
 | [paper1-dantzig-50ce2b7-2026-11-29](paper1-dantzig-50ce2b7-2026-11-29/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com o corte em toda ponta (Lema 4.3 sem hipótese de interior) e k = 4 nos anéis intersectantes (50ce2b7); substitui a 51e8790 no artigo. Resumo [abaixo](#paper1-dantzig-50ce2b7-2026-11-29). |
 | [paper1-dantzig-51e8790-2026-11-28](paper1-dantzig-51e8790-2026-11-28/summary.json) | Tudo o que o artigo 1 usa, na dantzig, depois da correção das âncoras em vértices dentro de outros polígonos (51e8790); substitui a 4a8e7fc no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-51e8790-2026-11-28). |
 | [paper1-dantzig-4a8e7fc-2026-11-27](paper1-dantzig-4a8e7fc-2026-11-27/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com os cortes por subgradiente na busca da fronteira (4a8e7fc), a linha base exata "Gurobi + certificado" e os anéis grandes (`cycles-large`, `cycles-large-tolerant`; até k=64 e m=32768). Tabelas por instância dos anéis em [`cycles-large-per-instance.csv`](paper1-dantzig-4a8e7fc-2026-11-27/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-4a8e7fc-2026-11-27/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-4a8e7fc-2026-11-27). |
@@ -37,6 +38,42 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-2bd9e80-2026-11-30
+
+**Pergunta.** A rodada de 50ce2b7 com as duas mudanças contra as recuperações
+racionais: contatos consecutivos a menos de 1e-12 (relativo às coordenadas)
+propostos como um bloco na reconstrução, e os TPPs ancorados exatos (vértices
+candidatos e passos que não fecham) anotados e resolvidos só se a busca
+binary64 terminar sem ciclo certificado, do menor ciclo binary64 para o maior.
+
+**Formulação.** A mesma de 50ce2b7: `python3 benchmarks/tpp.py
+paper1-experiments --profile paper --workers 8` na dantzig, commit 2bd9e80
+(branch `deferred-recoveries`, árvore limpa), das 4h58 às 6h15 de 30/11.
+
+**Resultados.**
+- **Ótimos exatos idênticos** aos de 50ce2b7 nos 1638 ciclos e nos 120 anéis,
+  nos modos exato e tolerante. Dois ciclos que terminavam com
+  `FloatingPointLimit` (mesmos limitantes exatos) agora terminam `Optimal`;
+  um ciclo a menos no Passo 3.
+- **Recuperações racionais:** corpus 279 → 4 (exato) e 19 → 0 (tolerante);
+  anéis 19 → 0.
+- **Corpus, exato:** derrotas para o Gurobi 37 → 23. Nos 120 ciclos que tinham
+  recuperação, o tempo cai a 0,62 (média geométrica) e a soma vai de 229 a
+  129 ms; nos outros 1518, 1,01. Gurobi/nosso 7,58 → 7,66×. Das 23 derrotas,
+  uma tem recuperação; as piores (0,17–0,32) são ciclos com 22–63 TPPs
+  binary64.
+- **Regressão em poucos ciclos:** onde a recuperação exata imediata fechava
+  logo, a busca binary64 agora visita mais âncoras (por exemplo
+  `euro-night-0000015-k8` e `sbgdb-20200507-pntset-0000020-k16`, 1 → 4 TPPs,
+  Gurobi/nosso 0,83 → 0,43 e 1,02 → 0,62). TPPs ancorados no corpus: 4680 →
+  4701.
+- **Anéis, exato:** derrotas 10 → 9; o anel intersectante k = 4, m = 4096, s2
+  passa de 0,09 a 0,34 (37 → 19 TPPs) e o s0 de 0,23 a 0,34. Tolerante:
+  inalterado (0,996).
+
+**Limitações.** As de 50ce2b7. As derrotas que restam no corpus vêm de muitos
+TPPs binary64 por ciclo, não de aritmética exata.
 
 ## paper1-dantzig-50ce2b7-2026-11-29
 
