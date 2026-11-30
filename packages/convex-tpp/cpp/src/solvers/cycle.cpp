@@ -328,6 +328,7 @@ bool block_descriptor(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &
 // its vertex); with coincident visit points the block descriptor is tried
 // next, and last the anchor's own local feature, which differs when an
 // optimal cycle passes straight through the anchor polygon.
+constexpr double kNearBlock=1e-12;
 struct DescriptorRebuilds {
     std::set<std::vector<long long>> tried;
     bool pivots=false; // ConvexCycleDoubleOptions::descriptor_pivots
@@ -356,6 +357,34 @@ struct DescriptorRebuilds {
         };
         if(attempt(lifted,feature,0))return true;
         auto blocks=feature;auto moved=lifted;
+        // Contacts that meet at a crossing of two boundaries come out about
+        // an ulp apart in binary64, so no block shows: consecutive contacts
+        // closer than kNearBlock (relative to the coordinates) are proposed
+        // as one block, from the anchor outwards. Only a proposal: the
+        // certificate decides.
+        {
+            double scale=1;
+            for(const auto &v:q)scale=std::max({scale,std::abs(v.external().x),std::abs(v.external().y)});
+            const std::size_t k=q.size();
+            auto near=[&](std::size_t i,std::size_t j) {
+                const auto a=q[i].external(),b=q[j].external();
+                return std::hypot(a.x-b.x,a.y-b.y)<=kNearBlock*scale;
+            };
+            for(std::size_t r=0;r+1<k;++r) {
+                const std::size_t i=(anchor+r)%k,n=(i+1)%k;
+                if(!near(i,n))break;
+                moved[n]=moved[i];
+            }
+            for(std::size_t r=0;r+1<k;++r) {
+                const std::size_t i=(anchor+k-r)%k,n=(i+k-1)%k;
+                if(!near(i,n))break;
+                moved[n]=moved[i];
+            }
+            for(std::size_t i=0;i<k;++i) {
+                const std::size_t n=(i+1)%k;
+                if(n!=anchor&&!(moved[i]==moved[n])&&near(i,n))moved[n]=moved[i];
+            }
+        }
         const bool has_blocks=block_descriptor(polygons,moved,blocks);
         if(has_blocks&&attempt(moved,blocks,1))return true;
         // The anchor straight through its edge, with the polygon descriptor
@@ -1644,6 +1673,22 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             retain_exact_bound(result,certificate,options.lower_bound_cutoff);
             return true;
         };
+        // Exact anchored TPPs are deferred: a vertex candidate whose binary64
+        // route rebuilds to no certified cycle, and a closed-form step that
+        // closes nothing, are recorded (once per anchor, edge and
+        // descriptor) and solved exactly only when the binary64 search ends
+        // without a certified cycle, shortest binary64 cycle first. Most of
+        // them are not the optimum, and the search certifies another cycle.
+        struct Deferred{double length;size_t anchor,j;bool vertex;Kernel::Polygon q;};
+        std::vector<Deferred> deferred;std::set<std::vector<long long>> deferred_steps;
+        auto cycle_length=[](const Kernel::Polygon &q) {
+            double total=0;
+            for(size_t i=0;i<q.size();++i) {
+                const auto a=q[i].external(),b=q[(i+1)%q.size()].external();
+                total+=std::hypot(a.x-b.x,a.y-b.y);
+            }
+            return total;
+        };
         auto evaluate=[&](size_t anchor,const Kernel::P &x) {
             detail::cycle_checkpoint();
             if(method)++result.anchored_solves;
@@ -1719,20 +1764,11 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                     candidate=forward>=0&&backward<=0;
                 }
                 if(candidate&&!gap_closes(q)&&!rebuild(anchor,local_descriptor(p,q,anchor,int(2**j)),q)
-                   &&!remaining.empty()&&options.recover_arithmetic_failures) {
+                   &&!remaining.empty()&&options.recover_arithmetic_failures)
                     // The binary64 route only proposes. Contacts that meet at
-                    // a crossing of two boundaries come out an ulp apart, so
-                    // its descriptor misses that block; at a vertex the exact
-                    // anchored TPP decides, and its route is rebuilt.
-                    detail::CyclePhaseScope recovery(detail::CyclePhase::RationalRecovery);
-                    ++result.rational_anchor_recoveries;
-                    ConvexRationalPolygons regions;
-                    for(size_t r=first;r<=last;++r)regions.push_back(normalized[(anchor+r)%k]);
-                    const auto exact_path=detail::solve_intersecting_map_contacts_exact(Point(x.external()),Point(x.external()),regions);
-                    auto exact=q;
-                    for(size_t r=first;r<=last;++r)exact[(anchor+r)%k]=Kernel::P(exact_path[r-first].external());
-                    rebuild(anchor,local_descriptor(p,exact,anchor,int(2**j)),exact);
-                }
+                    // a crossing of two boundaries can miss their block; at a
+                    // vertex the exact anchored TPP decides (deferred).
+                    deferred.push_back({cycle_length(q),anchor,*j,true,q});
             }
             return q;
         };
@@ -1761,7 +1797,6 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             for(size_t r=first;r<=last;++r)exact[(anchor+r)%k]=Kernel::P(path[r-first].external());
             return exact;
         };
-        std::function<bool(size_t,size_t,const Kernel::Polygon &,std::optional<double> &)> step_self;
         bool exact_step=false;
         auto step=[&](size_t anchor,size_t j,const Kernel::Polygon &q,std::optional<double> &next) {
             if(q.empty())return false;
@@ -1788,12 +1823,12 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                 if(rebuild(anchor,feature,q))return true;
                 if(crossed){auto f=feature;f[anchor]=-1;return fixed_point(anchor,j,f,*next);}
                 if(built&&!pivoted)return fixed_point(anchor,j,feature,*next);
-                // Nothing closed from the binary64 route: once, from the exact one.
+                // Nothing closed from the binary64 route: from the exact one,
+                // deferred.
                 if(!exact_step&&options.recover_arithmetic_failures) {
-                    exact_step=true;
-                    const bool closed=step_self(anchor,j,exact_route(anchor,q),next);
-                    exact_step=false;
-                    return closed;
+                    std::vector<long long> key(feature.begin(),feature.end());
+                    key.push_back((long long)anchor);key.push_back((long long)j);
+                    if(deferred_steps.insert(std::move(key)).second)deferred.push_back({cycle_length(q),anchor,j,false,q});
                 }
                 return false;
             }
@@ -1807,7 +1842,6 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             std::vector<Vector2> candidate;for(const auto &v:closed)candidate.push_back(v.external());
             return consider(candidate);
         };
-        step_self=step;
         // Step 2's restricted endpoint certificate (endpoint_certificate).
         // The anchored cycle at an end is rebuilt exactly from its
         // descriptor (with pivots), with the anchor and every contact at the
@@ -1853,6 +1887,20 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             [&](const Kernel::Polygon &q){return options.refine_contacts&&Kernel::run(p,refine_candidate,q);},
             solved,step,result.anchor_polygon,result.diagnostic,method?&result.bisection_probes:nullptr,endpoint,
             eligible,options.anchor_ends_first,options.refine_contacts);
+        if(!solved()&&!deferred.empty()) {
+            std::stable_sort(deferred.begin(),deferred.end(),[](const Deferred &a,const Deferred &b){return a.length<b.length;});
+            for(const auto &d:deferred) {
+                detail::cycle_checkpoint();
+                result.anchor_polygon=d.anchor;
+                const auto exact=exact_route(d.anchor,d.q);
+                if(d.vertex)rebuild(d.anchor,local_descriptor(p,exact,d.anchor,int(2*d.j)),exact);
+                else {
+                    std::optional<double> next;exact_step=true;
+                    step(d.anchor,d.j,exact,next);exact_step=false;
+                }
+                if(solved())break;
+            }
+        }
         if(solved()) {
             if(method){result.method_step=2;record_exact_contacts(result);}
             return result;

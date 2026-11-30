@@ -1443,10 +1443,10 @@ void boundary_anchor_method() {
 // closed-form step and rebuild fails, and the pieces are bisected to binary64
 // resolution (Step 3 then found the optimum). Since the binary64 map keeps
 // split vertices on their lines, the routes are right but contacts meeting at
-// a crossing come out an ulp apart; when nothing closes from a binary64 route
-// the exact anchored route decides, once, so every setting returns at Step 2.
-// Pivots still close from binary64 routes more often (fewer anchored TPPs and
-// exact recoveries).
+// a crossing come out an ulp apart. The rebuild proposes such near contacts as
+// one block, so every setting now closes from the binary64 routes, at Step 2
+// and without an exact anchored TPP (before, without pivots, the exact route
+// had to decide).
 void step2_pivots_and_endpoint_certificate() {
     const Polygons p{
         {{332.7117089575053, 632.6725771935188}, {494.3312883435583, 550.9938650306749}, {519.3629242819843, 558.0861618798956}, {618.0807174887892, 643.342437831227}, {627.521808228854, 683.3955500618047}, {490.8408994484514, 764.2490453966907}, {335.059029296021, 640.9217315260166}},
@@ -1475,8 +1475,9 @@ void step2_pivots_and_endpoint_certificate() {
     }
     for(const bool endpoint:{false,true})for(const bool pivots:{false,true})
         require(step[endpoint][pivots]==2&&probes[endpoint][pivots]==0,"uniform-0000015-2-k8: every setting returns at Step 2 without bisection");
-    require(anchored[0][1]<=anchored[0][0]&&recoveries[0][1]<recoveries[0][0],
-            "uniform-0000015-2-k8: pivots close from binary64 routes more often");
+    for(const bool endpoint:{false,true})for(const bool pivots:{false,true})
+        require(recoveries[endpoint][pivots]==0&&anchored[0][1]<=anchored[0][0],
+                "uniform-0000015-2-k8: near blocks close from binary64 routes, without exact recoveries");
     std::cout<<"Step 2 on uniform-0000015-2-k8: anchored/exact recoveries "<<anchored[0][0]<<'/'<<recoveries[0][0]<<" without pivots, "
         <<anchored[0][1]<<'/'<<recoveries[0][1]<<" with pivots, "<<anchored[1][0]<<'/'<<recoveries[1][0]<<" with the endpoint certificate ("
         <<skips[1][0]<<" pieces skipped).\n";
