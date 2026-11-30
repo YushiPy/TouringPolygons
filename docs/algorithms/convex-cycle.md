@@ -924,9 +924,9 @@ per step). On the 1638 paper 1 cycles this happened 310 times per solve, in
 - in about half of the vertex calls the exact rebuild failed too: the vertex
   was not the optimum.
 
-Two changes followed. The rebuild proposes consecutive contacts closer than
-`kNearBlock` = 1e-12 (relative to the coordinates) as one block, from the
-anchor outwards, before the block descriptor. And the exact anchored TPPs
+Two changes followed. The rebuild proposed consecutive contacts closer than
+1e-12 (relative to the coordinates) as one block, from the anchor outwards,
+before the block descriptor (replaced below by the trace). And the exact anchored TPPs
 are deferred: each such vertex or step (once per anchor, edge and descriptor)
 is recorded and solved exactly only when the binary64 search ends without a
 certified cycle, shortest binary64 cycle first, until one closes. Both only
@@ -941,6 +941,35 @@ stopping binary64 bisection below a relative bracket width of 1e-9, and
 deciding with exact predicates whether a crossing falls on an end of the
 edge (the spurious piece then remains, with derivative signs that are noise
 next to the crossing).
+
+**Blocks from the binary64 trace (2026-11-30).** The tolerance of 1e-12 had
+no reason behind it, so the pairs it caught were classified (campaign
+`time-breakdown/recovery`, local). In most, the binary64 TPP had already put
+both contacts at the same vertex of its path: a bend at a polygon vertex or
+at a crossing of two edges, which the directional trace records. They come
+out about 1e-14 apart because the TPP's repair (`repair_contacts`) then
+projects each contact into its own polygon. So the rebuild now reads the
+blocks off the trace: a bend at a vertex, and the anchor, are exact points,
+and a neighbouring polygon whose boundary passes through such a point is
+entered there, so its contact is that point too. The test is exact
+(orientations of binary64 points, crossings in rationals) and runs only when
+the first rebuild fails. A point in the interior of a neighbour forms no
+block (the path enters it elsewhere). Proposing those blocks too cost an
+extra failed rebuild on the largest intersecting rings (k = 64, m = 4096,
+15–21% slower).
+
+Two cases are not decided by the trace: a straight passage through a corner
+(the path enters P_i and P_{i+1} at the same point without bending, and the
+trace records only that it crosses both) and a probe near an optimum with a
+block (the contacts are then apart by the probe's distance to the optimum).
+For these, contacts closer than the repair's own bound are proposed as one
+block: the repair moves each contact by at most 64 eps times the largest
+coordinate of the path and the polygons, so two contacts of one path point
+end at most twice that apart. On the Mac, against 2bd9e80 (two binaries,
+alternating case by case): the trace alone leaves 10 exact recoveries on the
+112 cycles that had them (3 with the tolerance of 1e-12), the repair bound
+alone 40, and both together 3, with the same exact optima; time 1.02 on those
+cycles and 1.00 on the rings with m ≤ 4096.
 
 On dantzig (2bd9e80 against 50ce2b7, results-saved
 `paper1-dantzig-2bd9e80-2026-11-30`) the exact optima are identical on all

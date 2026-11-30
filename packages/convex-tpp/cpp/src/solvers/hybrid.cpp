@@ -1688,8 +1688,10 @@ bool verified_rational_contact_bounds(const Vector2 &start,const Vector2 &target
 
 // Binary64 only: dispatch, directional trace, replay and geometric repair.
 // Nothing here is certified; the float oracle proves its own bounds.
+// *vertex_steps, when given, receives the trace's vertex steps: the bends of the
+// path at a polygon vertex or at a crossing of two edges, both exact points.
 std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
-        const std::vector<std::vector<Vector2>> &polygons) {
+        const std::vector<std::vector<Vector2>> &polygons,std::vector<DirectionalTraceStep> *vertex_steps) {
     const auto trace=pairwise_disjoint_unchecked_double(polygons)
         ?solve_binary_search_disjoint_trace_unchecked(start,target,polygons)
         :solve_intersecting_map_trace_unchecked_double(start,target,polygons);
@@ -1709,7 +1711,15 @@ std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &
     }
     std::vector<Vector2> chain;
     if(!certified_detail::repair_contacts(raw,polygons,chain))throw std::runtime_error("Double candidate repair failed");
+    if(vertex_steps) {
+        vertex_steps->clear();
+        for(const auto &step:trace)if(step.region==DirectionalTraceRegion::Vertex)vertex_steps->push_back(step);
+    }
     return chain;
+}
+std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
+        const std::vector<std::vector<Vector2>> &polygons) {
+    return double_candidate_chain(start,target,polygons,nullptr);
 }
 }
 

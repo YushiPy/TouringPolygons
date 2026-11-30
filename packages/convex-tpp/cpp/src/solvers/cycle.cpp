@@ -11,6 +11,7 @@
 #include "float_proof.h"
 #include "binary_certificate.h"
 #include <bit>
+#include <functional>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -25,6 +26,9 @@ namespace detail {
 // replay and contact repair), a proposal only.
 std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
     const std::vector<std::vector<Vector2>> &polygons);
+// The same, with the trace's vertex steps (bends at exact points).
+std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
+    const std::vector<std::vector<Vector2>> &polygons,std::vector<DirectionalTraceStep> *bends);
 }
 namespace {
 using R = ConvexRational;
@@ -328,11 +332,14 @@ bool block_descriptor(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &
 // its vertex); with coincident visit points the block descriptor is tried
 // next, and last the anchor's own local feature, which differs when an
 // optimal cycle passes straight through the anchor polygon.
-constexpr double kNearBlock=1e-12;
 struct DescriptorRebuilds {
     std::set<std::vector<long long>> tried;
     bool pivots=false; // ConvexCycleDoubleOptions::descriptor_pivots
     bool straight=true; // ConvexCycleDoubleOptions::straight_anchor
+    // Contacts that share a point, as (polygon, point) runs of equal points,
+    // read off the binary64 trace on demand (see trace_blocks).
+    std::function<std::vector<std::pair<std::size_t,ConvexRationalPoint>>()> shared;
+    double polygon_scale=-1;
     template<class Verify>
     bool operator()(const ConvexRationalPolygons &polygons,std::size_t anchor,const std::vector<int> &feature,
             int local_anchor,const DPolygon &q,Verify verify,std::size_t &count,ConvexRationalPolygon &exact,
@@ -357,32 +364,62 @@ struct DescriptorRebuilds {
         };
         if(attempt(lifted,feature,0))return true;
         auto blocks=feature;auto moved=lifted;
-        // Contacts that meet at a crossing of two boundaries come out about
-        // an ulp apart in binary64, so no block shows: consecutive contacts
-        // closer than kNearBlock (relative to the coordinates) are proposed
-        // as one block, from the anchor outwards. Only a proposal: the
-        // certificate decides.
+        // Contacts that meet at a point come out apart in binary64: the
+        // TPP's repair projects each contact into its own polygon. The
+        // trace says which contacts share a bend (a vertex, or a crossing of
+        // two edges, both exact), and these are proposed as one block, at the
+        // binary64 contact of the first (move_zero_blocks then finds the
+        // exact face of their common region).
+        std::vector<char> pinned(q.size(),0);
+        if(shared) {
+            const auto runs=shared();
+            for(std::size_t r=0;r<runs.size();++r) {
+                const std::size_t c=runs[r].first;pinned[c]=1;
+                const bool head=r==0||!(runs[r].second==runs[r-1].second);
+                moved[c]=head?lifted[c]:moved[runs[r-1].first];
+            }
+        }
+        // What the trace does not decide (a straight passage through a
+        // corner, a probe near an optimum with a block): contacts the repair
+        // cannot separate, which moves each one by at most 64 eps times the
+        // largest coordinate of the path and the polygons, so two contacts
+        // of one path point end at most twice that apart. Only a proposal:
+        // the certificate decides.
         {
-            double scale=1;
+            if(polygon_scale<0) {
+                polygon_scale=1;
+                for(const auto &poly:polygons)for(const auto &v:poly) {
+                    const auto e=v.external();polygon_scale=std::max({polygon_scale,std::abs(e.x),std::abs(e.y)});
+                }
+            }
+            double scale=polygon_scale;
             for(const auto &v:q)scale=std::max({scale,std::abs(v.external().x),std::abs(v.external().y)});
+            const double tolerance=2*64*std::numeric_limits<double>::epsilon()*scale;
             const std::size_t k=q.size();
             auto near=[&](std::size_t i,std::size_t j) {
                 const auto a=q[i].external(),b=q[j].external();
-                return std::hypot(a.x-b.x,a.y-b.y)<=kNearBlock*scale;
+                return std::hypot(a.x-b.x,a.y-b.y)<=tolerance;
             };
+            // A pinned contact keeps its point.
+            auto join=[&](std::size_t from,std::size_t to) {
+                if(moved[from]==moved[to])return;
+                if(pinned[to]&&!pinned[from])moved[from]=moved[to];
+                else if(!pinned[to])moved[to]=moved[from];
+            };
+            // From the anchor outwards, both ways around the cycle, then the rest.
             for(std::size_t r=0;r+1<k;++r) {
                 const std::size_t i=(anchor+r)%k,n=(i+1)%k;
-                if(!near(i,n))break;
-                moved[n]=moved[i];
+                if(!near(i,n)&&!(moved[i]==moved[n]))break;
+                join(i,n);
             }
             for(std::size_t r=0;r+1<k;++r) {
                 const std::size_t i=(anchor+k-r)%k,n=(i+k-1)%k;
-                if(!near(i,n))break;
-                moved[n]=moved[i];
+                if(!near(i,n)&&!(moved[i]==moved[n]))break;
+                join(i,n);
             }
             for(std::size_t i=0;i<k;++i) {
                 const std::size_t n=(i+1)%k;
-                if(n!=anchor&&!(moved[i]==moved[n])&&near(i,n))moved[n]=moved[i];
+                if(n!=anchor&&near(i,n))join(i,n);
             }
         }
         const bool has_blocks=block_descriptor(polygons,moved,blocks);
@@ -1659,9 +1696,73 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             return true;
         };
         DescriptorRebuilds rebuilds;ClosedFormFixedPoint fixed_point;rebuilds.pivots=options.descriptor_pivots;rebuilds.straight=options.straight_anchor;
+        // The bends of each anchored binary64 path, by anchor and point, and
+        // the range of polygons its TPP visited (the others contain x).
+        struct Bends{std::vector<detail::DirectionalTraceStep> steps;size_t first=1,last=0;};
+        std::map<std::pair<size_t,std::pair<double,double>>,Bends> bends_at;
+        // A bend at a vertex (of a polygon, or a crossing of two edges) is an
+        // exact point, and so is the anchor. A neighbouring polygon whose
+        // boundary passes through it is entered there, so its contact is
+        // that point too: they form a block. (A point inside the neighbour is
+        // no block: the path enters it elsewhere.) The test is exact:
+        // binary64 points by exact orientations, crossings in rationals.
+        auto trace_blocks=[&](size_t anchor,Vector2 x,const Bends &bends) {
+            using Exact=detail::CycleRefinement<R>;
+            const size_t k=p.size(),first=bends.first,last=bends.last;
+            std::vector<std::pair<size_t,ConvexRationalPoint>> runs;
+            // orient(i,j): the sign of (v_j - v_i) x (b - v_i), by the fan
+            // from v_0 in O(log m).
+            auto on_boundary=[](size_t m,auto orient) {
+                const int s1=orient(0,1),sm=orient(0,m-1);
+                if(s1<0||sm>0)return false;
+                size_t lo=1,hi=m-1;
+                while(hi-lo>1){const size_t mid=lo+(hi-lo)/2;if(orient(0,mid)>=0)lo=mid;else hi=mid;}
+                const int se=orient(lo,lo+1);
+                return se>=0&&(se==0||s1==0||sm==0);
+            };
+            auto boundary=[&](const ConvexRationalPoint &b,size_t c) {
+                const auto &poly=normalized[c];
+                if(poly.size()<3)return Exact::inside(b,poly);
+                return on_boundary(poly.size(),[&](size_t i,size_t j){const R d=(poly[j]-poly[i]).cross(b-poly[i]);return d>0?1:d<0?-1:0;});
+            };
+            auto boundary_binary=[&](Vector2 b,size_t c) {
+                const auto &poly=p[c];
+                if(poly.size()<3)return boundary(ConvexRationalPoint(b),c);
+                return on_boundary(poly.size(),[&](size_t i,size_t j){return exact_orientation(poly[i].external(),poly[j].external(),b);});
+            };
+            const ConvexRationalPoint a(x);
+            for(size_t r=first;r<=last&&boundary_binary(x,(anchor+r)%k);++r)runs.emplace_back((anchor+r)%k,a);
+            for(size_t r=last;r>=first&&boundary_binary(x,(anchor+r)%k);--r)runs.emplace_back((anchor+r)%k,a);
+            for(const auto &step:bends.steps) {
+                const size_t level=step.level-1,own=(anchor+first+level)%k,defining=(anchor+first+step.defining_polygon)%k;
+                ConvexRationalPoint b;
+                if(!step.vertex_is_edge_intersection)b=ConvexRationalPoint(step.defining_point);
+                else {
+                    const auto &P=normalized[own],&Q=normalized[defining];
+                    const auto u=P[step.original_edge],e=P[(step.original_edge+1)%P.size()]-u;
+                    const auto v=Q[step.defining_edge],f=Q[(step.defining_edge+1)%Q.size()]-v;
+                    const R den=e.cross(f);if(den==0)continue;
+                    b=u+e*((v-u).cross(f)/den);
+                }
+                // A crossing lies on the boundary of the polygon that defines it.
+                auto in=[&](size_t c) {
+                    return step.vertex_is_edge_intersection?(c==defining||boundary(b,c)):boundary_binary(step.defining_point,c);
+                };
+                std::vector<size_t> members;
+                for(size_t r=level;r>0&&in((anchor+first+r-1)%k);--r)members.push_back((anchor+first+r-1)%k);
+                for(size_t r=level+1;first+r<=last&&in((anchor+first+r)%k);++r)members.push_back((anchor+first+r)%k);
+                if(members.empty())continue;
+                runs.emplace_back(own,b);for(size_t c:members)runs.emplace_back(c,b);
+            }
+            return runs;
+        };
         auto rebuild=[&](size_t anchor,const std::vector<int> &feature,const Kernel::Polygon &q) {
             ConvexRationalPolygon exact;ConvexCycleCertificateResult certificate;
             const int local=local_descriptor(p,q,anchor,kLocal)[anchor];
+            const Vector2 x=q[anchor].external();
+            if(const auto it=bends_at.find({anchor,{x.x,x.y}});it!=bends_at.end())
+                rebuilds.shared=[&,anchor,x,bends=&it->second]{return trace_blocks(anchor,x,*bends);};
+            else rebuilds.shared=nullptr;
             if(!rebuilds(normalized,anchor,feature,local,q,[&](const ConvexRationalPolygon &c) {
                     ++result.oracle_calls;++result.certificate_checks;
                     // Kept only when Optimal: no reporting bounds otherwise.
@@ -1706,7 +1807,9 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                     try {
                         if(!method)return detail::solve_intersecting_map_contacts_unchecked_double(x.external(),x.external(),remaining,false);
                         // Algorithm 4.1: the binary64 construction of the TPP flow.
-                        auto chain=detail::double_candidate_chain(x.external(),x.external(),remaining);
+                        auto &bends=bends_at[{anchor,{x.external().x,x.external().y}}];
+                        bends.first=first;bends.last=last;bends.steps.clear();
+                        auto chain=detail::double_candidate_chain(x.external(),x.external(),remaining,&bends.steps);
                         if(chain.size()!=remaining.size()+2)throw std::runtime_error("Incomplete binary64 anchored chain");
                         return std::vector<Vector2>(chain.begin()+1,chain.end()-1);
                     }
