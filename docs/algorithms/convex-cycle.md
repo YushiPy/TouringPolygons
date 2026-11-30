@@ -907,6 +907,41 @@ also ends only that piece (until 2026-11-20 it ended the whole boundary
 search, and Step 3 ran: two of the 1638 cycles of paper 1). These rules only
 shorten Step 2; Step 3 is complete.
 
+**Near blocks and deferred exact TPPs (2026-11-30).** With intersecting
+polygons, Step 2 used to run an exact anchored TPP in two places: at a
+candidate vertex whose binary64 route rebuilt to no certified cycle, and after
+a closed-form step that closed nothing (the exact route at that probe, once
+per step). On the 1638 paper 1 cycles this happened 310 times per solve, in
+112 cycles, which took 38% of the total time on dantzig (50ce2b7) and caused
+35 of the 37 losses to Gurobi. A breakdown of those calls (campaign
+`time-breakdown/recovery`, local) found three cases:
+- the exact route after a step closed in only 7 of 197 calls, always the
+  first in its piece; the others repeated it at every bisection probe of a
+  piece whose minimum is at its end;
+- at a vertex, the exact route had a block (contacts at a crossing of two
+  boundaries) where the binary64 contacts were 1e-14 apart in relative terms,
+  so the block descriptor never ran;
+- in about half of the vertex calls the exact rebuild failed too: the vertex
+  was not the optimum.
+
+Two changes followed. The rebuild proposes consecutive contacts closer than
+`kNearBlock` = 1e-12 (relative to the coordinates) as one block, from the
+anchor outwards, before the block descriptor. And the exact anchored TPPs
+are deferred: each such vertex or step (once per anchor, edge and descriptor)
+is recorded and solved exactly only when the binary64 search ends without a
+certified cycle, shortest binary64 cycle first, until one closes. Both only
+change proposals; the certificate decides and Step 3 is complete. On the Mac
+(same binary, alternating case by case, loaded machine), the 1638 cycles keep
+the same exact optima, steps and statuses; exact recoveries drop from 310 to 3
+per solve, the 112 cycles that had them take 0.61 of the time (geometric
+mean) and the others are unchanged (1.006). On the rings with m ≤ 4096, 18
+recoveries become 0 with the same optima, and the slowest intersecting ring
+with k = 4 and m = 4096 takes 0.26 of the time. Two other ideas did not pay:
+stopping binary64 bisection below a relative bracket width of 1e-9, and
+deciding with exact predicates whether a crossing falls on an end of the
+edge (the spurious piece then remains, with derivative signs that are noise
+next to the crossing).
+
 `method_step` reports the step that returned (1, 2 or 3), `exact_contacts`
 and `exact_certificate` the exact cycle and its certificate, and the counters
 `anchored_solves`, `bisection_probes`, `closed_form_steps`,
