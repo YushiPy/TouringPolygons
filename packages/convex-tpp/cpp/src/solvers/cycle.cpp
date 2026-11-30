@@ -1205,7 +1205,8 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                     auto inside=[&]{return next&&*next>left&&*next<right;};
                     // As in search_cycle: a fixed point at an end ends only this piece.
                     if(step(anchor,j,end_left,next)){return solved();}
-                    if(!inside()&&step(anchor,j,end_right,next)){return solved();}
+                    bool from_right=false;
+                    if(!inside()){if(step(anchor,j,end_right,next))return solved();from_right=true;}
                     if constexpr(!std::is_same_v<Endpoint,std::nullptr_t>)
                         if(endpoint(anchor,end_left,end_right,a+e*left,a+e*right)){return solved();}
                     // A complete endpoint restriction certificate handles the
@@ -1214,6 +1215,10 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                     std::size_t closed_form_run=0;
                     // The route at the right end of the bracket (see end_steps in search_cycle).
                     Polygon right_route=end_right;bool right_moved=true;
+                    // Binary64: the derivative sign at the route whose step
+                    // proposed `next`, and whether the next bisection probe
+                    // is the geometric one (see below).
+                    int proposer=from_right?1:-1;bool geometric_turn=true;
                     for(;;) {
                         detail::cycle_checkpoint();
                         auto probe=[&](const S &t) {
@@ -1222,6 +1227,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                             if(solved()||refine(q))return true;
                             const int d=derivative(q,e);
                             if(d<0)left=t;else if(d>0){right=t;right_route=q;right_moved=true;}
+                            proposer=d;
                             return d==0||step(anchor,j,q,next);
                         };
                         auto end_steps=[&] {
@@ -1238,11 +1244,58 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                         if(inside()&&closed_form_run<kClosedFormRun) {
                             ++closed_form_run;const S t=*next;next.reset();if(probe(t))break;continue;
                         }
+                        if constexpr(std::is_same_v<S,double>) {
+                            // The closed form of the last probe's descriptor has
+                            // its minimum beyond an end of the bracket, on the
+                            // side its derivative sign points to. F is convex,
+                            // so if that descriptor holds up to the end, the
+                            // minimum on the bracket is at or next to that end,
+                            // where bisection halves the bracket down to an ulp
+                            // (corpus berlin_n005 seed 3094 k = 4: 72 probes on
+                            // one piece; barcelona_n030 seed 1663 k = 8: 43).
+                            // Every other bisection probe is then at the
+                            // geometric mean of the largest and smallest
+                            // distances from that end: the bracket width, and
+                            // the least change of t that moves the point
+                            // a + t e in binary64 (an ulp of a coordinate over
+                            // that coordinate of e; the ulp of t itself is far
+                            // smaller near t = 0). A minimum next to the end is
+                            // reached in O(log log) probes, and otherwise the
+                            // midpoints still halve the bracket, at most twice
+                            // as slowly. A minimum beyond the other end
+                            // contradicts the sign: that descriptor does not
+                            // hold there, and the bisection is plain.
+                            int toward=0;
+                            if(next&&!inside())toward=*next>=right&&proposer<0?1:*next<=left&&proposer>0?-1:0;
+                            if(toward&&geometric_turn) {
+                                geometric_turn=false;
+                                const S end=toward>0?right:left;
+                                const auto x=(a+e*end).external(),direction=e.external();
+                                S unit=std::abs(std::nextafter(end,toward>0?left:right)-end);
+                                for(const auto [c,dc]:{std::pair{x.x,direction.x},std::pair{x.y,direction.y}})
+                                    if(dc!=0)unit=std::max(unit,std::abs(std::nextafter(c,INFINITY)-c)/std::abs(dc));
+                                const S distance=std::sqrt((right-left)*unit);
+                                const S t=toward>0?right-distance:left+distance;
+                                if(t>left&&t<right) {
+                                    next.reset();closed_form_run=0;
+                                    if(probe(t))break;
+                                    continue;
+                                }
+                            }
+                            geometric_turn=true;
+                        }
                         closed_form_run=0;
                         next.reset();
                         if(end_steps())break;
                         const S midpoint=(left+right)/2;
                         if(midpoint==left||midpoint==right)break; // Binary64 representability only.
+                        if constexpr(std::is_same_v<S,double>) {
+                            // Nor a probe at the same binary64 point as an end
+                            // (near t = 0, t itself keeps halving far below
+                            // the resolution of a + t e).
+                            const P m=a+e*midpoint;
+                            if(m==a+e*left||m==a+e*right)break;
+                        }
                         if(probe(midpoint))break;
                         const S candidate=simplest_rational(left,right);
                         if(candidate>left&&candidate<right&&probe(candidate))break;

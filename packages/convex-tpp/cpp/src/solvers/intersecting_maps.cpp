@@ -337,8 +337,10 @@ class DirectionalMaps {
     }
 
     void build_vertex(size_t i,size_t j) {
-        cycle_checkpoint();
+        // locate_cell asks for every cone it tests, mostly built already;
+        // only an actual build checks the clock.
         if(maps[i].vertices[j].ready) return;
+        cycle_checkpoint();
         ++tpp::detail::cone_builds();
         const auto [before,after]=vertex_queries(i,j);
         const Source before_source=virtual_source_trail(before,i);
@@ -753,9 +755,10 @@ private:
     Point virtual_source(const Query &q,size_t level) {
         return virtual_source_trail(q,level).first;
     }
-    // The virtual source and its interned trail.
+    // The virtual source and its interned trail. No cycle_checkpoint here: a
+    // query recurses once per level with O(log n) work each; its callers
+    // (build_vertex, the batch loops) check once per query.
     std::pair<Point,const void*> virtual_source_trail(const Query &q,size_t level) {
-        cycle_checkpoint();
         if(level==0) return {start,nullptr};
         auto &cache=maps[level-1].last_query;
         if(cache && cache->query==q) return {cache->source,cache->trail};

@@ -1,6 +1,7 @@
 #pragma once
 #include "cycle_internal.h"
 #include "cycle_execution.h"
+#include "binary_certificate.h"
 #include "tpp/geometry/common.h"
 #include <algorithm>
 #include <functional>
@@ -12,6 +13,10 @@
 namespace tpp::detail {
 // Active contacts accelerate the existing cycle reduction. Construction is
 // shared by exact rationals and doubles; acceptance is always independent.
+// A vertex of the intersection of two convex polygons a and b: a vertex a[i]
+// (First), a vertex b[j] (Second), or the crossing of edges a[i]a[i+1] and
+// b[j]b[j+1] (Crossing). See CycleRefinement::intersect_convex.
+struct ConvexCorner {enum Kind:char {First,Second,Crossing} kind;size_t i,j;};
 template<class S> struct CycleRefinement {
     using P=ConvexArithmeticPoint<S>;
     using Polygon=std::vector<P>;
@@ -196,17 +201,98 @@ template<class S> struct CycleRefinement {
         // A point's zero-length "edges" give no halfplanes: its only contact
         // is the point itself, a vertex feature.
         if(p.size()==1)return {p.front(),0};
-        if constexpr(std::is_same_v<S,double>)
+        if constexpr(std::is_same_v<S,double>) {
             if(p.size()>=kLogarithmicVertices)
                 if(auto found=coordinate_logarithmic(a,b,old,p))return *found;
+        } else if(p.size()>=kLogarithmicVertices)
+            if(auto found=coordinate_chord(a,b,old,p))return *found;
         return coordinate_linear(a,b,old,p);
+    }
+    // coordinate_linear in O(log m) exact operations, for rationals, with the
+    // same result; nothing (run the loop) when a check below fails.
+    // - [a,b] meets p (the loop's first branch): chord's binary searches
+    //   propose the edges where the line of [a,b] enters and leaves p. A
+    //   point of the line on an edge whose halfplane the line enters
+    //   (slope > 0) lies in p, so its parameter is at least lo, and that
+    //   halfplane bounds it, so it is lo; likewise hi. Each proposed edge is
+    //   checked to hold its point.
+    // - Otherwise (the loop's support and reflection cases): the located
+    //   last-step feature (locate, guided by binary64), checked exactly as in
+    //   the loop (checked_feature). A feature that passes is first-order
+    //   optimal for |x-a|+|x-b|, which is convex, so its point minimizes it
+    //   over p. Off [a,b], that minimizer is unique (the smallest ellipse
+    //   with foci a, b that meets p touches it at one point), [a,b] misses p,
+    //   and exactly one feature passes, which the loop returns.
+    static std::optional<std::pair<P,int>> coordinate_chord(P a,P b,P old,View p) {
+        const size_t m=p.size();const P d=b-a;
+        if(d.zero())return {};
+        const S dd=d.dot(d);
+        if(const auto c=chord(a,d,p)) {
+            auto holds=[&](size_t j,const S &t) {
+                const P e=p[(j+1)%m]-p[j],v=a+d*t-p[j];
+                if(e.cross(v)!=0)return false;
+                const S s=v.dot(e);return s>=0&&s<=e.dot(e);
+            };
+            if(holds(c->enter,c->lo)&&holds(c->leave,c->hi)) {
+                const S lo=std::max(S(0),c->lo),hi=std::min(S(1),c->hi);
+                if(lo<=hi) {
+                    const S t=std::clamp(S((old-a).dot(d)/dd),lo,hi);
+                    const P q=a+d*t;
+                    if(t>0&&t<1)return std::pair{q,-1};
+                    for(size_t j=0;j<m;++j)if(q==p[j])return std::pair{q,int(2*j)};
+                    for(size_t j=0;j<m;++j)if((p[(j+1)%m]-p[j]).cross(q-p[j])==0)return std::pair{q,int(2*j+1)};
+                    return std::pair{q,-1};
+                }
+            }
+        }
+        const auto location=locate(a,b,p);
+        if(!location)return {};
+        for(size_t offset:{size_t(0),size_t(1),2*m-1,size_t(2),2*m-2})
+            if(auto found=checked_feature(a,b,p,(*location+offset)%(2*m))) {
+                const P u=found->first-a;const S s=u.dot(d);
+                if(d.cross(u)==0&&s>=0&&s<=dd)return {};
+                return found;
+            }
+        return {};
     }
     // Every edge once: the crossing chord, then the first supporting vertex or
     // reflecting edge in boundary order.
     static std::pair<P,int> coordinate_linear(P a,P b,P old,View p) {
         if(p.size()==1)return {p.front(),0};
         const P d=b-a;const S dd=d.dot(d);S lo=0,hi=1;
-        bool crosses=true;
+        bool crosses=true,bounded=false;
+        if constexpr(kHomogeneous) if(p.size()>=3) {
+            // The same chord bounds in homogeneous integers (see Homogeneous):
+            // each -offset/slope is a fraction n/m with m > 0, and only the
+            // two that bound the chord become rationals. With a, b, p_j, p_j+1
+            // at weights a.w, b.w, w_j, w_j+1, the integer offset and slope
+            // below are the rational ones times s a.w w_j and s a.w b.w, with
+            // s = w_j w_j+1 > 0, so -offset/slope = -(offset b.w)/(slope w_j).
+            const Homogeneous ha=homogeneous(a),hb=homogeneous(b);
+            const ConvexInteger dx=hb.x*ha.w-ha.x*hb.w,dy=hb.y*ha.w-ha.y*hb.w;
+            ConvexInteger lo_n=0,lo_m=1,hi_n=1,hi_m=1;
+            Homogeneous here=homogeneous(p[0]);
+            for(size_t j=0;j<p.size()&&crosses;++j) {
+                Homogeneous next=homogeneous(p[(j+1)%p.size()]);
+                const ConvexInteger ex=next.x*here.w-here.x*next.w,ey=next.y*here.w-here.y*next.w;
+                const ConvexInteger ox=ha.x*here.w-here.x*ha.w,oy=ha.y*here.w-here.y*ha.w;
+                const ConvexInteger offset=ex*oy-ey*ox,slope=ex*dy-ey*dx;
+                if(slope==0){if(offset<0)crosses=false;}
+                else {
+                    ConvexInteger n=-offset*hb.w,m=slope*here.w;
+                    if(m<0){n=-n;m=-m;}
+                    if(slope>0){if(n*lo_m>lo_n*m){lo_n=std::move(n);lo_m=std::move(m);}}
+                    else if(n*hi_m<hi_n*m){hi_n=std::move(n);hi_m=std::move(m);}
+                }
+                here=std::move(next);
+            }
+            if(crosses) {
+                if(lo_n*hi_m<=hi_n*lo_m){lo=S(lo_n)/S(lo_m);hi=S(hi_n)/S(hi_m);}
+                else crosses=false;
+            }
+            bounded=true;
+        }
+        if(!bounded)
         for(size_t j=0;j<p.size();++j) {
             const P e=p[(j+1)%p.size()]-p[j];const S offset=e.cross(a-p[j]),slope=e.cross(d);
             if(slope==0){if(offset<0){crosses=false;break;}}
@@ -253,6 +339,60 @@ template<class S> struct CycleRefinement {
         }
         throw std::runtime_error("No representable local cycle contact");
     }
+    // Exact construction in homogeneous integer coordinates: a point
+    // (x/w, y/w) with w > 0. Reflections and line intersections are then
+    // polynomial, with no gcd per operation (the cost of rational arithmetic
+    // in close: about two thirds of it); common powers of two are removed,
+    // which keeps dyadic inputs short. Rationals only (kHomogeneous).
+    static constexpr bool kHomogeneous=!std::is_same_v<S,double>;
+    struct Homogeneous {ConvexInteger x,y,w;};
+    static Homogeneous homogeneous(const P &p) {
+        if constexpr(!kHomogeneous)return {};
+        else {
+            using boost::multiprecision::numerator;using boost::multiprecision::denominator;
+            const ConvexInteger dx=denominator(p.x),dy=denominator(p.y);
+            if(dx==dy)return {numerator(p.x),numerator(p.y),dx};
+            return {numerator(p.x)*dy,numerator(p.y)*dx,dx*dy};
+        }
+    }
+    static P rational(const Homogeneous &h) {
+        if constexpr(!kHomogeneous)return {};
+        else return {S(h.x)/S(h.w),S(h.y)/S(h.w)};
+    }
+    static void strip_twos(Homogeneous &h) {
+        using boost::multiprecision::lsb;
+        unsigned shift=unsigned(lsb(h.w));
+        if(h.x!=0)shift=std::min(shift,unsigned(lsb(abs(h.x))));
+        if(h.y!=0)shift=std::min(shift,unsigned(lsb(abs(h.y))));
+        if(shift){h.x/=ConvexInteger(1)<<shift;h.y/=ConvexInteger(1)<<shift;h.w>>=shift;}
+    }
+    // q reflected across the line through a and b (a != b): with E = b - a
+    // and D = q - a, each times a positive scalar, q' = 2a - q + 2E(D.E)/(E.E).
+    static Homogeneous reflect(const Homogeneous &q,const Homogeneous &a,const Homogeneous &b) {
+        const ConvexInteger ex=b.x*a.w-a.x*b.w,ey=b.y*a.w-a.y*b.w,ee=ex*ex+ey*ey;
+        const ConvexInteger dx=q.x*a.w-a.x*q.w,dy=q.y*a.w-a.y*q.w,de=dx*ex+dy*ey;
+        const ConvexInteger scale=q.w*ee;
+        Homogeneous r{2*a.x*scale+2*ex*de-q.x*a.w*ee,2*a.y*scale+2*ey*de-q.y*a.w*ee,a.w*scale};
+        strip_twos(r);return r;
+    }
+    // The crossing of line cd with line ab, as the cross product of the two
+    // projective lines; its w is d - c times b - a (up to a positive factor),
+    // so nothing exactly when intersection() would return nothing.
+    static std::optional<Homogeneous> intersection(const Homogeneous &c,const Homogeneous &d,const Homogeneous &a,const Homogeneous &b) {
+        auto line=[](const Homogeneous &u,const Homogeneous &v) {
+            return Homogeneous{u.y*v.w-u.w*v.y,u.w*v.x-u.x*v.w,u.x*v.y-u.y*v.x};
+        };
+        const Homogeneous l=line(c,d),m=line(a,b);
+        Homogeneous r{l.y*m.w-l.w*m.y,l.w*m.x-l.x*m.w,l.x*m.y-l.y*m.x};
+        if(r.w==0)return {};
+        if(r.w<0){r.x=-r.x;r.y=-r.y;r.w=-r.w;}
+        strip_twos(r);return r;
+    }
+    // The sign of (q - a).(b - a).
+    static int sign_along(const Homogeneous &q,const Homogeneous &a,const Homogeneous &b) {
+        const ConvexInteger v=(q.x*a.w-a.x*q.w)*(b.x*a.w-a.x*b.w)+(q.y*a.w-a.y*q.w)*(b.y*a.w-a.y*b.w);
+        return v>0?1:v<0?-1:0;
+    }
     template<class Regions> static bool close(const Regions &p,const std::vector<int> &feature,Polygon &q,
                       std::vector<int> *blocking=nullptr) {
         cycle_checkpoint();
@@ -268,31 +408,66 @@ template<class S> struct CycleRefinement {
             return false;
         };
         auto unfold=[&](P target,const std::vector<size_t> &indices) {
-            for(auto it=indices.rbegin();it!=indices.rend();++it) {
-        cycle_checkpoint();
-                const size_t i=*it,j=size_t(feature[i])/2;
-                target=reflect(target,p[i][j],p[i][(j+1)%p[i].size()]-p[i][j]);
+            if constexpr(kHomogeneous) {
+                Homogeneous h=homogeneous(target);
+                for(auto it=indices.rbegin();it!=indices.rend();++it) {
+                    cycle_checkpoint();
+                    const size_t i=*it,j=size_t(feature[i])/2;
+                    h=reflect(h,homogeneous(p[i][j]),homogeneous(p[i][(j+1)%p[i].size()]));
+                }
+                return rational(h);
+            } else {
+                for(auto it=indices.rbegin();it!=indices.rend();++it) {
+                    cycle_checkpoint();
+                    const size_t i=*it,j=size_t(feature[i])/2;
+                    target=reflect(target,p[i][j],p[i][(j+1)%p[i].size()]-p[i][j]);
+                }
+                return target;
             }
-            return target;
         };
         auto trace=[&](size_t begin,size_t end,const std::vector<size_t> &indices) {
-            std::vector<P> images(indices.size());P target=q[end];
-            for(size_t r=indices.size();r-->0;) {
-        cycle_checkpoint();
-                const size_t i=indices[r],j=size_t(feature[i])/2;
-                target=reflect(target,p[i][j],p[i][(j+1)%p[i].size()]-p[i][j]);images[r]=target;
+            if constexpr(kHomogeneous) {
+                // The same construction in homogeneous integer coordinates
+                // (see Homogeneous): the same points, reduced to rationals
+                // only where they are stored in q.
+                std::vector<Homogeneous> images(indices.size());Homogeneous target=homogeneous(q[end]);
+                for(size_t r=indices.size();r-->0;) {
+                    cycle_checkpoint();
+                    const size_t i=indices[r],j=size_t(feature[i])/2;
+                    target=reflect(target,homogeneous(p[i][j]),homogeneous(p[i][(j+1)%p[i].size()]));images[r]=target;
+                }
+                Homogeneous current=homogeneous(q[begin]);
+                for(size_t r=0;r<indices.size();++r) {
+                    cycle_checkpoint();
+                    const size_t i=indices[r],j=size_t(feature[i])/2;
+                    const Homogeneous a=homogeneous(p[i][j]),b=homogeneous(p[i][(j+1)%p[i].size()]);
+                    const auto point=intersection(current,images[r],a,b);
+                    if(!point)return false;
+                    // t >= 0 and t <= 1 for the point a + t (b - a).
+                    const int below=sign_along(*point,a,b),above=sign_along(*point,b,a);
+                    if(!on_edge(i,j,below<0?S(-1):above<0?S(2):S(0)))return false;
+                    current=*point;q[i]=rational(current);
+                }
+                return true;
+            } else {
+                std::vector<P> images(indices.size());P target=q[end];
+                for(size_t r=indices.size();r-->0;) {
+                    cycle_checkpoint();
+                    const size_t i=indices[r],j=size_t(feature[i])/2;
+                    target=reflect(target,p[i][j],p[i][(j+1)%p[i].size()]-p[i][j]);images[r]=target;
+                }
+                P current=q[begin];
+                for(size_t r=0;r<indices.size();++r) {
+                    cycle_checkpoint();
+                    const size_t i=indices[r],j=size_t(feature[i])/2;const P e=p[i][(j+1)%p[i].size()]-p[i][j];
+                    const auto point=intersection(current,images[r]-current,p[i][j],e);
+                    if(!point)return false;
+                    const S t=(*point-p[i][j]).dot(e)/e.dot(e);
+                    if(!on_edge(i,j,t))return false;
+                    q[i]=current=*point;
+                }
+                return true;
             }
-            P current=q[begin];
-            for(size_t r=0;r<indices.size();++r) {
-        cycle_checkpoint();
-                const size_t i=indices[r],j=size_t(feature[i])/2;const P e=p[i][(j+1)%p[i].size()]-p[i][j];
-                const auto point=intersection(current,images[r]-current,p[i][j],e);
-                if(!point)return false;
-                const S t=(*point-p[i][j]).dot(e)/e.dot(e);
-                if(!on_edge(i,j,t))return false;
-                q[i]=current=*point;
-            }
-            return true;
         };
         if(pins.empty()) {
             size_t anchor=0;while(anchor<k&&feature[anchor]<0)++anchor;
@@ -392,8 +567,10 @@ template<class S> struct CycleRefinement {
     // arcs of b from each exit of a to the next entry. A proposal for
     // move_zero_blocks and the common-region test, which the certificates
     // check; nothing (use the clip) when the crossings do not alternate.
-    static std::optional<Polygon> intersect_convex(const Polygon &a,View b) {
+    // corners, if given, receives what each output vertex is (see ConvexCorner).
+    static std::optional<Polygon> intersect_convex(const Polygon &a,View b,std::vector<ConvexCorner> *corners=nullptr) {
         const size_t ma=a.size(),mb=b.size();
+        if(corners)corners->clear();
         std::vector<char> in(ma);
         for(size_t i=0;i<ma;++i)in[i]=inside_fan(a[i],b);
         struct Crossing {size_t edge_a;bool entering;size_t edge_b;P point;};
@@ -412,8 +589,14 @@ template<class S> struct CycleRefinement {
             if(!in[i]&&!in[next]&&crossings.size()!=before&&crossings.size()!=before+2)return {};
         }
         if(crossings.empty()) {
-            if(std::all_of(in.begin(),in.end(),[](char v){return v!=0;}))return a;
-            if(inside_fan(b[0],View(a)))return Polygon(b.begin(),b.end());
+            if(std::all_of(in.begin(),in.end(),[](char v){return v!=0;})) {
+                if(corners)for(size_t i=0;i<ma;++i)corners->push_back({ConvexCorner::First,i,0});
+                return a;
+            }
+            if(inside_fan(b[0],View(a))) {
+                if(corners)for(size_t j=0;j<mb;++j)corners->push_back({ConvexCorner::Second,0,j});
+                return Polygon(b.begin(),b.end());
+            }
             return Polygon{};
         }
         const size_t k=crossings.size();
@@ -421,16 +604,102 @@ template<class S> struct CycleRefinement {
         const size_t first=crossings[0].entering?0:1;
         for(size_t r=0;r<k;++r)if(crossings[(first+r)%k].entering!=(r%2==0))return {};
         Polygon out;
-        auto push=[&](const P &v){if(out.empty()||!(out.back()==v))out.push_back(v);};
+        auto push=[&](const P &v,ConvexCorner corner) {
+            if(!out.empty()&&out.back()==v)return;
+            out.push_back(v);if(corners)corners->push_back(corner);
+        };
         for(size_t r=0;r<k;r+=2) {
             const auto &enter=crossings[(first+r)%k],&leave=crossings[(first+r+1)%k],&again=crossings[(first+r+2)%k];
-            push(enter.point);
-            for(size_t i=enter.edge_a;i!=leave.edge_a;){i=(i+1)%ma;push(a[i]);}
-            push(leave.point);
-            for(size_t j=leave.edge_b;j!=again.edge_b;){j=(j+1)%mb;push(b[j]);}
+            push(enter.point,{ConvexCorner::Crossing,enter.edge_a,enter.edge_b});
+            for(size_t i=enter.edge_a;i!=leave.edge_a;){i=(i+1)%ma;push(a[i],{ConvexCorner::First,i,0});}
+            push(leave.point,{ConvexCorner::Crossing,leave.edge_a,leave.edge_b});
+            for(size_t j=leave.edge_b;j!=again.edge_b;){j=(j+1)%mb;push(b[j],{ConvexCorner::Second,0,j});}
         }
-        if(out.size()>1&&out.front()==out.back())out.pop_back();
+        if(out.size()>1&&out.front()==out.back()){out.pop_back();if(corners)corners->pop_back();}
         return out;
+    }
+    // intersect_convex of two exact regions (counterclockwise, without
+    // collinear vertices), with the combinatorics (which vertices are kept
+    // and which edges cross) read off their binary64 roundings, and the
+    // result checked exactly: O((m+n) log n) binary64 operations, exact
+    // orientations of binary64 points, and O(1) rational operations per
+    // crossing, where the rational intersect_convex spends O((m+n) log n)
+    // rational operations. The check: every kept vertex of a lies in b and
+    // every kept vertex of b in a, every crossing lies on both its edges, and
+    // the output turns left at every vertex and winds once. Each output edge
+    // then lies on the boundary of a or b and in the other region, so on the
+    // boundary of their intersection, and the output is a simple closed
+    // curve inside that boundary: the whole of it. Nothing (the caller runs
+    // the exact clip) when binary64 sees the regions separated or empty, or
+    // the check fails, as for regions that only touch.
+    static std::optional<Polygon> intersect_binary_guided(const Polygon &a,View b) {
+        if constexpr(std::is_same_v<S,double>)return {};
+        else {
+            using D=CycleRefinement<double>;
+            typename D::Polygon da,db;da.reserve(a.size());db.reserve(b.size());
+            for(const auto &v:a)da.emplace_back(v.external());
+            for(const auto &v:b)db.emplace_back(v.external());
+            if(D::separates(db,da)||D::separates(da,db)||!D::strictly_convex(da)||!D::strictly_convex(db))return {};
+            std::vector<ConvexCorner> corners;
+            const auto guide=D::intersect_convex(da,typename D::View(db),&corners);
+            if(!guide||corners.empty())return {};
+            const size_t ma=a.size(),mb=b.size();
+            // Whether a region's vertices are its binary64 roundings, so that
+            // dyadic_orientation decides their orientations exactly.
+            auto binary=[](View r,const typename D::Polygon &d) {
+                for(size_t i=0;i<r.size();++i)if(!(r[i]==P(d[i].external())))return false;
+                return true;
+            };
+            const bool exact_a=binary(View(a),da),exact_b=binary(b,db);
+            auto turn=[](const P &u,const P &v,const P &w,const Vector2 *du,const Vector2 *dv,const Vector2 *dw) {
+                if(du&&dv&&dw)if(const auto sign=dyadic_orientation(*du,*dv,*dw))return *sign;
+                const S c=(v-u).cross(w-u);return c>0?1:c<0?-1:0;
+            };
+            // Closed membership of q in region r, by the fan from r's first
+            // vertex; dq is q as binary64 when q is exactly that value.
+            auto contains=[&](View r,const typename D::Polygon &dr,bool exact_r,const P &q,const Vector2 *dq) {
+                const size_t m=r.size();
+                auto o=[&](size_t i,size_t j){
+                    const Vector2 u=dr[i].external(),v=dr[j].external();
+                    return turn(r[i],r[j],q,exact_r?&u:nullptr,exact_r?&v:nullptr,dq);
+                };
+                if(o(0,1)<0||o(0,m-1)>0)return false;
+                size_t lo=1,hi=m-1;
+                while(hi-lo>1){const size_t mid=lo+(hi-lo)/2;if(o(0,mid)>=0)lo=mid;else hi=mid;}
+                return o(lo,lo+1)>=0;
+            };
+            Polygon out;out.reserve(corners.size());
+            std::vector<std::optional<Vector2>> exact(corners.size());
+            for(const auto &c:corners) {
+                P v;std::optional<Vector2> dv;
+                if(c.kind==ConvexCorner::First) {
+                    v=a[c.i];if(exact_a)dv=da[c.i].external();
+                    if(!contains(b,db,exact_b,v,dv?&*dv:nullptr))return {};
+                } else if(c.kind==ConvexCorner::Second) {
+                    v=b[c.j];if(exact_b)dv=db[c.j].external();
+                    if(!contains(View(a),da,exact_a,v,dv?&*dv:nullptr))return {};
+                } else {
+                    const P o=a[c.i],e=a[(c.i+1)%ma]-o,w=b[c.j],f=b[(c.j+1)%mb]-w;
+                    const S cross=e.cross(f);if(cross==0)return {};
+                    const S t=(w-o).cross(f)/cross,u=(w-o).cross(e)/cross;
+                    if(t<0||t>1||u<0||u>1)return {};
+                    v=o+e*t;
+                }
+                if(out.empty()||!(out.back()==v)){out.push_back(v);exact[out.size()-1]=dv;}
+            }
+            if(out.size()>1&&out.front()==out.back())out.pop_back();
+            const size_t n=out.size();
+            if(n<3)return {};
+            size_t winding=0;
+            for(size_t r=0;r<n;++r) {
+                const size_t before=(r+n-1)%n,after=(r+1)%n;
+                const auto *du=exact[before]?&*exact[before]:nullptr,*dv=exact[r]?&*exact[r]:nullptr,*dw=exact[after]?&*exact[after]:nullptr;
+                if(turn(out[before],out[r],out[after],du,dv,dw)<=0)return {};
+                if(out[r].y<=out[before].y&&out[after].y>out[r].y)++winding;
+            }
+            if(winding!=1)return {};
+            return out;
+        }
     }
     // Intersection of two closed convex regions; p may also be a point or a
     // segment, whose edge halfplanes alone would describe all or a whole line.
@@ -470,6 +739,9 @@ template<class S> struct CycleRefinement {
         // can keep a rounding sliver of nearly touching regions, which this
         // shortcut drops (a construction difference only: in corpus case 538,
         // the same tree and bounds with 55 more oracle calls).
+        if constexpr(!std::is_same_v<S,double>)
+            if(proposal&&region.size()>=kLogarithmicVertices&&p.size()>=kLogarithmicVertices)
+                if(auto fast=intersect_binary_guided(region,p))return std::move(*fast);
         if(region.size()>2&&(separates(p,region)||separates(region,p)))return {};
         if(std::is_same_v<S,double>||proposal)
             if(region.size()>=kLogarithmicVertices&&p.size()>=kLogarithmicVertices&&strictly_convex(region)&&strictly_convex(p))
