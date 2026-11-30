@@ -1293,6 +1293,17 @@ paper 1, geometric mean 0.937 of the time (383.8 → 343.8 ms in all); on the
 k = 4, m = 4096 at 0.19 and 0.35 and the k = 64 rings at 0.5–0.68. Exact
 optima and recoveries are identical in both sets.
 
+On dantzig (e60c30b against 2bd9e80, results-saved
+`paper1-dantzig-e60c30b-2026-11-30`, which also includes the trace rule for
+blocks and the geometric bisection) the exact optima, statuses and distances
+to Gurobi are identical on all cycles and rings in both modes. Exact mode:
+corpus at 0.96 of the time, losses to Gurobi 23 → 18; rings at 0.91 (91.8 →
+76.5 s), losses 9 → 1, the intersecting groups at 0.48–1.00. Tolerant mode:
+0.92 on both sets, losses 7 → 6 and 3 → 0. The three worst corpus losses
+of 2bd9e80 drop from 63, 22 and 49 binary64 TPPs to 25, 7 and 16 with the
+geometric bisection but remain losses (3–4 ms); their time is in exact
+rebuilds that fail.
+
 **Gurobi with the exact certificate** (`tpp_convex_certify_cycle_proposal`,
 `cycle.h`). This is the exact baseline of review 7 (R5b): Gurobi's points are
 taken as a proposal. For each anchor, the local descriptor of the cycle at

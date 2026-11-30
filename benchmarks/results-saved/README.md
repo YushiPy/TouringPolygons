@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-e60c30b-2026-11-30](paper1-dantzig-e60c30b-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com a construção exata sem mdcs, as coordenadas racionais em `O(log m)`, a interseção de blocos guiada por binary64 e a bisseção geométrica rumo a uma ponta (e60c30b, branch `deferred-recoveries`); substitui a 2bd9e80 no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-e60c30b-2026-11-30). |
 | [paper1-dantzig-2bd9e80-2026-11-30](paper1-dantzig-2bd9e80-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com blocos quase coincidentes na reconstrução e os TPPs ancorados exatos adiados para o fim do Passo 2 (2bd9e80, branch `deferred-recoveries`). Mesmos arquivos; resumo [abaixo](#paper1-dantzig-2bd9e80-2026-11-30). |
 | [paper1-dantzig-50ce2b7-2026-11-29](paper1-dantzig-50ce2b7-2026-11-29/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com o corte em toda ponta (Lema 4.3 sem hipótese de interior) e k = 4 nos anéis intersectantes (50ce2b7); substitui a 51e8790 no artigo. Resumo [abaixo](#paper1-dantzig-50ce2b7-2026-11-29). |
 | [paper1-dantzig-51e8790-2026-11-28](paper1-dantzig-51e8790-2026-11-28/summary.json) | Tudo o que o artigo 1 usa, na dantzig, depois da correção das âncoras em vértices dentro de outros polígonos (51e8790); substitui a 4a8e7fc no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-51e8790-2026-11-28). |
@@ -38,6 +39,53 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-e60c30b-2026-11-30
+
+**Pergunta.** A rodada de 2bd9e80 com duas revisões depois: blocos pelo
+traço binary64 e pela cota do reparo em vez do limiar 1e-12 (cb1ceeb), e
+(e60c30b) a construção exata sem mdcs (coordenadas inteiras homogêneas em
+`close`, cotas da corda sem divisões), as coordenadas racionais em
+`O(log m)` operações exatas, a interseção de blocos guiada por binary64 com
+validação exata, menos leituras de relógio e a bisseção geométrica rumo à
+ponta que a forma fechada aponta. Cada mudança da construção dá o mesmo
+resultado que antes, conferido chamada a chamada no Mac; ver
+`docs/algorithms/convex-cycle.md`.
+
+**Formulação.** A mesma de 2bd9e80: `python3 benchmarks/tpp.py
+paper1-experiments --profile paper --workers 8` na dantzig, commit e60c30b
+(branch `deferred-recoveries`, árvore limpa), das 17h37 às 18h52 de 30/11.
+
+**Resultados.**
+- **Ótimos exatos, status e distâncias ao Gurobi idênticos** aos de 2bd9e80
+  nos 1638 ciclos e nos 120 anéis, nos modos exato e tolerante. Os caminhos
+  não mudaram (tempos 1,00–1,01 de 2bd9e80, que dá a escala do ruído da
+  máquina).
+- **Corpus, exato:** tempo 0,96 (média geométrica; soma 516 → 476 ms);
+  derrotas para o Gurobi 23 → 18; Gurobi/nosso 7,66 → 8,10×. TPPs ancorados
+  4701 → 4622, sondagens 169 → 90, recuperações 4 → 4. As três piores
+  derrotas de 2bd9e80 caem de TPPs: `berlin_n005_seed3094-k4` 63 → 25
+  (0,18 → 0,24), `kuala_lumpur_n010_seed4184-k8` 22 → 7 (0,17 → 0,30),
+  `barcelona_n030_seed1663-k8` 49 → 16 (0,32 → 0,40); continuam derrotas,
+  em 3–4 ms, com tempo nas reconstruções exatas que falham.
+- **Corpus, tolerante:** tempo 0,92; derrotas 7 → 6; 37,8 → 41,1×.
+- **Anéis, exato:** tempo 0,91 (soma 91,8 → 76,5 s); derrotas 9 → 1;
+  Gurobi/nosso 4,81 → 5,70×. Intersectantes 0,48–1,00 por grupo (k = 4,
+  m = 4096 a 0,48; k = 64 a 0,65–0,77); o s2 de k = 4, m = 4096 vai de
+  507 a 114 ms. A derrota que resta é o s0 desse grupo (0,78; 26 → 38 TPPs,
+  mais rápido mesmo assim). Mais rápido que o Gurobi em 119/120.
+- **Anéis, tolerante:** tempo 0,92; derrotas 3 → 0; 15,4 → 17,0×.
+- **Disjuntos com m = 32768:** 1,08–1,12 nos dois modos, com os mesmos
+  TPPs e zero sondagens. No Mac, os binários de 2bd9e80 e de e60c30b
+  alternados nos 12 disjuntos com k ≤ 32, m = 32768 (três repetições,
+  mediana) dão 0,996 (decis 0,97–1,01): é ruído da medida, não da revisão.
+
+**Limitações.** As de 2bd9e80. Cada anel roda três vezes por modo (mediana),
+e as repetições de um mesmo anel grande variam até 25% (por exemplo 0,35,
+0,44 e 0,43 s no disjunto k = 16, m = 32768, s1), de modo que razões por
+anel perto de 1 não distinguem as revisões. As derrotas que restam no
+corpus vêm de reconstruções exatas que falham (15–24 por ciclo nas piores),
+não da aritmética de cada uma.
 
 ## paper1-dantzig-2bd9e80-2026-11-30
 
