@@ -247,6 +247,13 @@ COMPONENT_SECONDS = 60.0
 SCALING_KS = (4, 16, 64, 256, 1024)
 SCALING_MS = (16, 128, 1024, 8192, 65536)
 SCALING_MAX_VERTICES = 2 ** 21
+# Past the grid of step scaling, where it stopped well within the cap (06/12): more
+# and larger polygons, up to 2^23 points, with at most four processes, since
+# Gurobi's model grows with the number of edges.
+SCALING_LIMIT_KS = (4, 16, 64, 256, 1024, 4096, 16384)
+SCALING_LIMIT_MS = (16, 128, 1024, 8192, 65536, 524288)
+SCALING_LIMIT_MAX_VERTICES = 2 ** 23
+SCALING_LIMIT_WORKERS = 4
 
 
 def ring_instances(prefix: str, ks, ms, seeds: int, max_vertices: int | None = None) -> list[dict]:
@@ -301,6 +308,29 @@ def step_scaling(context: Context) -> dict:
 	instances = (ring_instances("scale", (4, 64), (16, 1024), 1) if context.smoke
 		else ring_instances("scale", SCALING_KS, SCALING_MS, 1, SCALING_MAX_VERTICES))
 	return step_cycles(context, "scaling", "exact", instances=instances, repetitions=1 if not context.smoke else None)
+
+
+def scaling_limit_instances(smoke: bool) -> list[dict]:
+	"""The rings of the larger grid that the grid of step scaling does not have."""
+	if smoke:
+		return [item for item in ring_instances("scale", (4, 128), (16, 2048), 1, 2 ** 12)
+			if not (item["k"] in (4, 64) and item["m"] in (16, 1024))]
+	in_scaling = lambda item: (item["k"] in SCALING_KS and item["m"] in SCALING_MS
+		and item["k"] * item["m"] <= SCALING_MAX_VERTICES)
+	return [item for item in ring_instances("scale", SCALING_LIMIT_KS, SCALING_LIMIT_MS, 1, SCALING_LIMIT_MAX_VERTICES)
+		if not in_scaling(item)]
+
+
+def step_scaling_limit(context: Context) -> dict:
+	"""4.4 continued: where the method stops solving within the cap, with Gurobi
+	under the same cap; one seed, one repetition, at most four processes."""
+	workers = context.workers
+	context.workers = min(workers, SCALING_LIMIT_WORKERS)
+	try:
+		return step_cycles(context, "scaling-limit", "exact", instances=scaling_limit_instances(context.smoke),
+			repetitions=1 if not context.smoke else None)
+	finally:
+		context.workers = workers
 
 
 RULE_FIELDS = ("anchored", "probes", "closed_form", "pieces", "pieces_cut", "piece_ends", "piece_ends_evaluated",
@@ -577,11 +607,11 @@ def write_section4(context: Context, summary: dict) -> None:
 		if (context.out / step / "results").exists():
 			write_rules_per_instance(context.out, step, context.out / f"{step}-per-instance.csv")
 			summary[step] = summarize_rules(context.out, step)
-	if (context.out / "scaling" / "results").exists():
-		write_per_instance(context.out, context.out / "scaling-per-instance.csv", "scaling")
-		write_rules_per_instance(context.out, "scaling", context.out / "scaling-counters-per-instance.csv")
-		rows = paper1.jsonl(sorted((context.out / "scaling" / "results").glob("*.jsonl")))
-		summary["scaling"] = summarize_rules(context.out, "scaling")
+	for step in ("scaling", "scaling-limit"):
+		if (context.out / step / "results").exists():
+			write_per_instance(context.out, context.out / f"{step}-per-instance.csv", step)
+			write_rules_per_instance(context.out, step, context.out / f"{step}-counters-per-instance.csv")
+			summary[step.replace("-", "_")] = summarize_rules(context.out, step)
 	build = context.out / "build" / "done.json"
 	if build.exists():
 		summary["environment"] = json.loads(build.read_text()).get("environment")
