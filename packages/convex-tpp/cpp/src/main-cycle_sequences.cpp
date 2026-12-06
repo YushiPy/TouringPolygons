@@ -9,6 +9,11 @@
 // vertices, Lemma 4.1, and every boundary when none is) or every, with
 // "-peredge" (edge by edge: ends, then bisection, the earlier order) and
 // "-reflect" (the closed-form step without the straight anchor), in this order.
+// Experiments of paper 1 (Section 4.1-4.2), suffixes in any order after these:
+// "-nocuts" (no subgradient cuts: every piece is searched), "-noclosed" (no
+// closed-form steps: bisection alone) and "-rational" (the whole method in
+// rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
+// CONFIG "solo" is "exact" without Gurobi and its certification.
 // "vertices" and "vertices-nopass" are older names of "eligible".
 // CONFIG: exact (default; gap zero, as in paper 1); tolerant (Algorithm 4.1
 // with a gap of 1e-6 times the perimeter of the cycle through the polygons'
@@ -36,6 +41,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <string>
 
 namespace {
@@ -100,10 +106,16 @@ CertifiedRun certify(const Polygons &p,const std::vector<Vector2> &points) {
     return run;
 }
 
-struct OursRun{tpp::ConvexCycleDoubleResult result;double seconds=0,mean=0;size_t calls=0;};
-struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true;};
+struct OursRun{tpp::ConvexCycleDoubleResult result;std::optional<tpp::ConvexCycleResult> rational;double seconds=0,mean=0;size_t calls=0;};
+struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;};
 Anchor anchor_rule(const std::string &name) {
     Anchor a;std::string base=name;
+    for(bool more=true;more;) {
+        more=false;
+        for(auto [suffix,flag]:{std::pair{std::string("-nocuts"),&a.cuts},std::pair{std::string("-noclosed"),&a.closed}})
+            if(base.ends_with(suffix)){*flag=false;base.resize(base.size()-suffix.size());more=true;}
+        if(base.ends_with("-rational")){a.rational=true;base.resize(base.size()-9);more=true;}
+    }
     if(base.ends_with("-reflect")){a.straight=false;base.resize(base.size()-8);}
     if(base.ends_with("-peredge")){a.ends_first=false;base.resize(base.size()-8);}
     if(base=="every")a.choice=tpp::ConvexCycleAnchorChoice::EveryBoundary;
@@ -112,8 +124,27 @@ Anchor anchor_rule(const std::string &name) {
     return a;
 }
 
+OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
+    tpp::ConvexCycleOptions options;
+    options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
+    options.refine_contacts=false;options.max_seconds=seconds;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
+    OursRun run;
+    auto began=Clock::now();
+    run.rational=tpp::tpp_convex_solve_cycle(p,options);
+    run.seconds=since(began);
+    if(run.seconds<0.05) {
+        began=Clock::now();
+        do{tpp::tpp_convex_solve_cycle(p,options);++run.calls;}while(since(began)<0.05);
+        run.mean=since(began)/double(run.calls);
+    } else run.mean=run.seconds;
+    return run;
+}
+
 OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,const Anchor &anchor) {
+    if(anchor.rational)return ours_rational(p,seconds,anchor);
     tpp::ConvexCycleDoubleOptions options;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.refine_contacts=false;options.max_gap=gap;options.float_polish=false;options.max_seconds=seconds;
     // Rigorous binary64 intervals decide membership and bounds of binary64
@@ -132,7 +163,23 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     return run;
 }
 
+void print_pieces(const auto &r) {
+    std::cout<<",\"pieces\":"<<r.pieces<<",\"pieces_cut\":"<<r.pieces_cut<<",\"piece_ends\":"<<r.piece_ends
+        <<",\"piece_ends_evaluated\":"<<r.piece_ends_evaluated<<",\"pieces_searched\":"<<r.pieces_searched;
+}
 void print(const OursRun &run) {
+    if(run.rational) {
+        const auto &r=*run.rational;
+        std::cout<<",\"ours\":{\"seconds\":"<<run.seconds<<",\"mean\":"<<run.mean<<",\"calls\":"<<run.calls
+            <<",\"status\":"<<int(r.status)<<",\"step\":3,\"exact\":"<<(r.status==tpp::ConvexCycleStatus::Optimal?"true":"false")
+            <<",\"rational_only\":true,\"lower\":";json(std::cout,r.certificate.lower_bound);
+        std::cout<<",\"upper\":";json(std::cout,r.certificate.upper_bound);
+        std::cout<<",\"anchor\":"<<r.anchor_polygon<<",\"anchored\":"<<r.anchored_solves<<",\"probes\":"<<r.bisection_probes
+            <<",\"closed_form\":"<<r.closed_form_steps<<",\"certificate_checks\":"<<r.certificate_checks;
+        print_pieces(r);
+        std::cout<<",\"construction\":"<<r.timings.construction_seconds<<",\"certification\":"<<r.timings.certification_seconds<<"}";
+        return;
+    }
     const auto &r=run.result;
     std::cout<<",\"ours\":{\"seconds\":"<<run.seconds<<",\"mean\":"<<run.mean<<",\"calls\":"<<run.calls
         <<",\"status\":"<<int(r.status)<<",\"step\":"<<r.method_step<<",\"exact\":"<<(r.exact_contacts.empty()?"false":"true")
@@ -147,7 +194,9 @@ void print(const OursRun &run) {
         <<",\"rational_anchored\":"<<r.rational_anchored_solves<<",\"rational_probes\":"<<r.rational_bisection_probes
         <<",\"rational_closed_form\":"<<r.rational_closed_form_steps<<",\"certificate_checks\":"<<r.certificate_checks
         <<",\"construction\":"<<r.timings.construction_seconds<<",\"certification\":"<<r.timings.certification_seconds
-        <<",\"recovery\":"<<r.timings.rational_recovery_seconds<<"}";
+        <<",\"recovery\":"<<r.timings.rational_recovery_seconds;
+    print_pieces(r);
+    std::cout<<"}";
 }
 }
 
@@ -155,7 +204,7 @@ int main(int argc,char **argv) {
     // Before any GMP allocation (solvers/gmp_pool.h).
     tpp::detail::install_gmp_pool();
     try {
-        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|tolerant|oracle [ANCHOR]]");
+        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|tolerant|oracle|solo [ANCHOR]]");
         const std::string config=argc>=5?argv[4]:"exact";
         // ANCHOR may list several rules, separated by commas: each repetition
         // runs all of them and Gurobi in a rotating order, one line per rule.
@@ -166,7 +215,8 @@ int main(int argc,char **argv) {
             anchor_names.push_back(list.substr(start));
         }
         std::vector<Anchor> anchors;for(const auto &n:anchor_names)anchors.push_back(anchor_rule(n));
-        if(config!="exact"&&config!="tolerant"&&config!="oracle")throw std::invalid_argument("unknown configuration "+config);
+        const bool with_gurobi=config!="solo";
+        if(config!="exact"&&config!="tolerant"&&config!="oracle"&&config!="solo")throw std::invalid_argument("unknown configuration "+config);
         const int repeats=std::stoi(argv[2]);if(repeats<1)throw std::invalid_argument("Positive repetition count required");
         const double seconds=std::stod(argv[3]);
         boost::property_tree::ptree input;read_json(argv[1],input);
@@ -181,16 +231,16 @@ int main(int argc,char **argv) {
                 vertices+=region.size();largest=std::max(largest,region.size());p.push_back(std::move(region));
             }
             // First touch of the code and of Gurobi's environment, once per process.
-            if(!warmed){gurobi(p,env);warmed=true;}
+            if(!warmed){if(with_gurobi)gurobi(p,env);warmed=true;}
             double gap=0;
-            if(config!="exact") {
+            if(config!="exact"&&config!="solo") {
                 std::vector<Vector2> means;
                 for(const auto &region:p){Vector2 c{0,0};for(auto v:region)c=c+v;means.push_back(c*(1.0/region.size()));}
                 double perimeter=0;
                 for(size_t i=0;i<means.size();++i){const auto d=means[(i+1)%means.size()]-means[i];perimeter+=std::sqrt(d.dot(d));}
                 gap=1e-6*perimeter;
             }
-            const size_t solvers=anchors.size()+1;
+            const size_t solvers=anchors.size()+(with_gurobi?1:0);
             for(int repeat=0;repeat<repeats;++repeat) {
                 std::vector<OursRun> mine(anchors.size());GurobiRun socp;
                 for(size_t turn=0;turn<solvers;++turn) {
@@ -199,6 +249,15 @@ int main(int argc,char **argv) {
                     else socp=gurobi(p,env);
                 }
                 const CertifiedRun proof=config=="exact"?certify(p,socp.points):CertifiedRun{};
+                if(!with_gurobi) {
+                    for(size_t a=0;a<anchors.size();++a) {
+                        std::cout<<"{\"name\":\""<<name<<"\",\"k\":"<<p.size()<<",\"vertices\":"<<vertices<<",\"largest\":"<<largest
+                            <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":0";
+                        print(mine[a]);
+                        std::cout<<"}"<<std::endl;
+                    }
+                    continue;
+                }
                 for(size_t a=0;a<anchors.size();++a) {
                     std::cout<<"{\"name\":\""<<name<<"\",\"k\":"<<p.size()<<",\"vertices\":"<<vertices<<",\"largest\":"<<largest
                         <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap;

@@ -31,6 +31,33 @@ std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &
     const std::vector<std::vector<Vector2>> &polygons,std::vector<DirectionalTraceStep> *bends);
 }
 namespace {
+// Experiments of paper 1 (Section 4.1): the two components of the boundary
+// search can be switched off, and its pieces and piece ends are counted. The
+// public solvers set the switches from their options and copy the counters
+// into their results (one solve at a time per thread). Defaults change nothing.
+struct SearchInstrument {
+    bool cuts=true,closed_form=true;
+    std::size_t pieces=0,pieces_cut=0,piece_ends=0,piece_ends_evaluated=0,pieces_searched=0;
+};
+thread_local SearchInstrument search_instrument;
+// Public solvers call one another (the binary64 solver calls the disjoint
+// one): only the outermost call resets the switches and the counters.
+thread_local int instrument_depth=0;
+struct InstrumentScope {
+    template<class Options> explicit InstrumentScope(const Options &options) {
+        if(instrument_depth++>0)return;
+        search_instrument=SearchInstrument{};
+        search_instrument.cuts=options.subgradient_cuts;search_instrument.closed_form=options.closed_form_steps;
+    }
+    ~InstrumentScope(){--instrument_depth;}
+    InstrumentScope(const InstrumentScope &)=delete;
+    template<class Result> Result finish(Result result) const {
+        const auto &i=search_instrument;
+        result.pieces=i.pieces;result.pieces_cut=i.pieces_cut;result.piece_ends=i.piece_ends;
+        result.piece_ends_evaluated=i.piece_ends_evaluated;result.pieces_searched=i.pieces_searched;
+        return result;
+    }
+};
 using R = ConvexRational;
 using Point = ConvexRationalPoint;
 using Integer = tpp::ConvexInteger;
@@ -128,8 +155,9 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
     std::vector<std::vector<ConvexArithmeticPoint<S>>> at_vertex(m);
     auto try_step=[&](std::size_t j,const std::vector<ConvexArithmeticPoint<S>> &q,std::optional<S> &next) {
         if constexpr(std::is_same_v<Step,std::nullptr_t>)return false;
-        else return !q.empty()&&step(j,q,next);
+        else return search_instrument.closed_form&&!q.empty()&&step(j,q,next);
     };
+    search_instrument.pieces+=m;search_instrument.piece_ends+=m;
     // Subgradient cuts (paper 1, Lemma 4.3): the anchored route at x has
     // nonzero segments at x, because the polygons are disjoint, and
     // g = u_in - u_out is a subgradient of F_i at x, so every minimizer y has
@@ -154,7 +182,7 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
         }
         if(best_length==0)break;
         const std::size_t j=(best_start+best_length/2)%m;
-        tried[j]=1;
+        tried[j]=1;++search_instrument.piece_ends_evaluated;
         try {
             const auto q=evaluate(anchor[j]);if(solved())return;
             at_vertex[j]=q;
@@ -162,15 +190,19 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
             backward[j]=support_sign(q,anchor_index,anchor[j]-anchor[(j+m-1)%m]);
             available[j]=true;
             std::vector<int> side(m);
-            for(std::size_t v=0;v<m;++v)side[v]=v==j?0:support_sign(q,anchor_index,anchor[v]-anchor[j]);
-            for(std::size_t e=0;e<m;++e)if(edge_alive[e]&&side[e]>0&&side[(e+1)%m]>0)edge_alive[e]=0;
+            if(search_instrument.cuts) {
+                for(std::size_t v=0;v<m;++v)side[v]=v==j?0:support_sign(q,anchor_index,anchor[v]-anchor[j]);
+                for(std::size_t e=0;e<m;++e)if(edge_alive[e]&&side[e]>0&&side[(e+1)%m]>0)edge_alive[e]=0;
+            }
         } catch(const std::exception &error) {
             if(!floating_failure)throw;
             *floating_failure=error.what();
         }
     }
+    for(std::size_t j=0;j<m;++j)if(!edge_alive[j])++search_instrument.pieces_cut;
     for(std::size_t j=0;j<m;++j) {
         if(!edge_alive[j]||!available[j]||!available[(j+1)%m]||forward[j]>=0||backward[(j+1)%m]<=0)continue;
+        ++search_instrument.pieces_searched;
         const auto a=anchor[j],edge=anchor[(j+1)%m]-a;
         S left=0,right=1;std::optional<S> next;
         auto inside=[&]{return next&&*next>left&&*next<right;};
@@ -193,6 +225,7 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
             else {
                 if(!right_moved||right_route.empty())return false;
                 right_moved=false;
+                if(!search_instrument.closed_form)return false;
                 std::vector<S> proposals;std::optional<S> unused;
                 if(step(j,right_route,unused,&proposals))return true;
                 for(const S &t:proposals)if(t>left&&t<right&&probe(t))return true;
@@ -883,7 +916,8 @@ ConvexCycleDoubleResult solve_cycle_disjoint_double(ConvexCycleDoubleResult &res
 ConvexCycleDoubleResult tpp_convex_solve_cycle_disjoint_double(const std::vector<std::vector<Vector2>> &input,
         const ConvexCycleDoubleOptions &options) {
     ConvexCycleDoubleResult result;
-    return detail::run_cycle_execution(result,options,[&]() -> ConvexCycleDoubleResult {
+    const InstrumentScope instrument(options);
+    return instrument.finish(detail::run_cycle_execution(result,options,[&]() -> ConvexCycleDoubleResult {
     if(input.size()<2)return result;
     if(std::isnan(options.lower_bound_cutoff)||(!options.initial_contacts.empty()&&options.initial_contacts.size()!=input.size())||
        !std::all_of(options.initial_contacts.begin(),options.initial_contacts.end(),[](auto q){return q.is_finite();}))return result;
@@ -895,7 +929,7 @@ ConvexCycleDoubleResult tpp_convex_solve_cycle_disjoint_double(const std::vector
         }
     } catch(const std::invalid_argument &){return result;}
     return solve_cycle_disjoint_double(result,input,normalized,options);
-    });
+    }));
 }
 
 namespace {
@@ -1196,17 +1230,20 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             return cuts;
         };
         auto bisect_piece=[&](size_t j,S left,S right,const Polygon &end_left,const Polygon &end_right)->bool {
+            // The closed-form step, unless switched off (bisection alone).
+            auto cf=[&](auto&&... args)->bool{return search_instrument.closed_form&&step(std::forward<decltype(args)>(args)...);};
             const P a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
                 if(restricted(anchor,end_left,a+e*left,a+e*right)||
                    restricted(anchor,end_right,a+e*left,a+e*right))return false;
                 try {
                     if(derivative(end_left,e)>=0||derivative(end_right,e)<=0)return false;
+                    ++search_instrument.pieces_searched;
                     std::optional<S> next;
                     auto inside=[&]{return next&&*next>left&&*next<right;};
                     // As in search_cycle: a fixed point at an end ends only this piece.
-                    if(step(anchor,j,end_left,next)){return solved();}
+                    if(cf(anchor,j,end_left,next)){return solved();}
                     bool from_right=false;
-                    if(!inside()){if(step(anchor,j,end_right,next))return solved();from_right=true;}
+                    if(!inside()){if(cf(anchor,j,end_right,next))return solved();from_right=true;}
                     if constexpr(!std::is_same_v<Endpoint,std::nullptr_t>)
                         if(endpoint(anchor,end_left,end_right,a+e*left,a+e*right)){return solved();}
                     // A complete endpoint restriction certificate handles the
@@ -1228,7 +1265,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                             const int d=derivative(q,e);
                             if(d<0)left=t;else if(d>0){right=t;right_route=q;right_moved=true;}
                             proposer=d;
-                            return d==0||step(anchor,j,q,next);
+                            return d==0||cf(anchor,j,q,next);
                         };
                         auto end_steps=[&] {
                             if constexpr(std::is_same_v<S,double>)return false;
@@ -1236,7 +1273,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                                 if(!right_moved)return false;
                                 right_moved=false;
                                 std::vector<S> proposals;std::optional<S> unused;
-                                if(step(anchor,j,right_route,unused,&proposals))return true;
+                                if(cf(anchor,j,right_route,unused,&proposals))return true;
                                 for(const S &t:proposals)if(t>left&&t<right&&probe(t))return true;
                                 return false;
                             }
@@ -1318,6 +1355,8 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             for(size_t j=0;j<edges;++j) {
                 const P a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
                 const auto &cuts=all_cuts[j];std::vector<Polygon> ends(cuts.size());
+                search_instrument.pieces+=cuts.size()-1;search_instrument.piece_ends+=cuts.size();
+                search_instrument.piece_ends_evaluated+=cuts.size();
                 for(size_t r=0;r<cuts.size();++r)if(end_route(a+e*cuts[r],ends[r]))return;
                 for(size_t r=1;r<cuts.size();++r)
                     if(!ends[r-1].empty()&&!ends[r].empty()&&bisect_piece(j,cuts[r-1],cuts[r],ends[r-1],ends[r]))return;
@@ -1335,6 +1374,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
         }
         const bool cyclic=edges>1;const size_t n_points=points.size(),n_pieces=cyclic?n_points:n_points-1;
         std::vector<Polygon> routes(n_points);std::vector<char> tried(n_points,0),alive(n_pieces,1);
+        search_instrument.pieces+=n_pieces;search_instrument.piece_ends+=n_points;
         auto piece_after=[&](size_t v)->std::optional<size_t>{if(cyclic||v+1<n_points)return v;return std::nullopt;};
         auto piece_before=[&](size_t v)->std::optional<size_t>{if(cyclic)return (v+n_pieces-1)%n_pieces;if(v>0)return v-1;return std::nullopt;};
         auto needed=[&](size_t v){
@@ -1364,7 +1404,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             }
             if(best_length==0)break;
             const size_t v=(best_start+best_length/2)%n_points;
-            tried[v]=1;
+            tried[v]=1;++search_instrument.piece_ends_evaluated;
             if(end_route(points[v].point,routes[v]))return;
             const Polygon &q=routes[v];
             if(q.empty())continue;
@@ -1372,13 +1412,14 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             size_t before=(anchor+k-1)%k,after=(anchor+1)%k;
             while(after!=anchor&&q[after]==x)after=(after+1)%k;
             while(before!=anchor&&q[before]==x)before=(before+k-1)%k;
-            if(after==anchor||before==anchor)continue;
+            if(after==anchor||before==anchor||!search_instrument.cuts)continue;
             try {
                 std::vector<int> side(n_points);
                 for(size_t w=0;w<n_points;++w)side[w]=w==v||points[w].point==x?0:direction_support_sign(x-q[before],q[after]-x,points[w].point-x);
                 for(size_t c=0;c<n_pieces;++c)if(alive[c]&&side[c]>0&&side[(c+1)%n_points]>0)alive[c]=0;
             } catch(const std::runtime_error &){}
         }
+        for(size_t c=0;c<n_pieces;++c)if(!alive[c])++search_instrument.pieces_cut;
         for(size_t c=0;c<n_pieces;++c) {
             if(!alive[c])continue;
             const size_t w=(c+1)%n_points;
@@ -1538,7 +1579,8 @@ ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const Conve
 
 ConvexCycleResult tpp_convex_solve_cycle(const ConvexRationalPolygons &input,const ConvexCycleOptions &options) {
     ConvexCycleResult result;
-    return detail::run_cycle_execution(result,options,[&]() -> ConvexCycleResult {
+    const InstrumentScope instrument(options);
+    return instrument.finish(detail::run_cycle_execution(result,options,[&]() -> ConvexCycleResult {
     if(input.size()<2||std::isnan(options.lower_bound_cutoff))return {};
     if(!options.initial_contacts.empty()&&options.initial_contacts.size()!=input.size())return {};
     ConvexRationalPolygons normalized;
@@ -1553,7 +1595,7 @@ ConvexCycleResult tpp_convex_solve_cycle(const ConvexRationalPolygons &input,con
         result.diagnostic=error.what();return result;
     }
 
-    });
+    }));
 }
 
 ConvexCycleResult tpp_convex_solve_cycle(const std::vector<std::vector<Vector2>> &input,const ConvexCycleOptions &options) {
@@ -2280,7 +2322,8 @@ ConvexCycleProposalResult tpp_convex_certify_cycle_proposal(const std::vector<st
 ConvexCycleDoubleResult tpp_convex_solve_cycle_double(const std::vector<std::vector<Vector2>> &input,
         const ConvexCycleDoubleOptions &options) {
     ConvexCycleDoubleResult result;
-    return detail::run_cycle_execution(result,options,[&]() -> ConvexCycleDoubleResult {
+    const InstrumentScope instrument(options);
+    return instrument.finish(detail::run_cycle_execution(result,options,[&]() -> ConvexCycleDoubleResult {
     if(input.size()<2)return result;
     if(std::isnan(options.lower_bound_cutoff)||std::isnan(options.max_gap)||
        (!options.initial_contacts.empty()&&options.initial_contacts.size()!=input.size())||
@@ -2337,6 +2380,6 @@ ConvexCycleDoubleResult tpp_convex_solve_cycle_double(const std::vector<std::vec
         result.certificate.lower_bound=std::max(result.certificate.lower_bound,float_lower);
         throw;
     }
-    });
+    }));
 }
 } // namespace tpp

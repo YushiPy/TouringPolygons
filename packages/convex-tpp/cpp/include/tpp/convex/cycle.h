@@ -45,6 +45,11 @@ struct ConvexCycleResult {
     // intersection cuts), and closed-form steps tried in the combinatorial
     // type of an anchored cycle. Diagnostics only.
     std::size_t anchored_solves = 0, bisection_probes = 0, closed_form_steps = 0;
+    // Experiments of paper 1 (Section 4.1), diagnostics only: pieces of the
+    // searched boundaries, those discarded by the subgradient cuts, their
+    // ends, the ends whose anchored TPP was solved, and the pieces searched
+    // by bisection (with closed-form steps).
+    std::size_t pieces = 0, pieces_cut = 0, piece_ends = 0, piece_ends_evaluated = 0, pieces_searched = 0;
     ConvexCycleTimings timings;
     std::string diagnostic;
 };
@@ -81,6 +86,12 @@ struct ConvexCycleDoubleResult {
     // Algorithm 4.1: binary64 candidates rebuilt from their descriptors in
     // rational arithmetic (each descriptor once per anchor).
     std::size_t descriptor_rebuilds = 0;
+    // Experiments of paper 1 (Section 4.1), diagnostics only: pieces of the
+    // searched boundaries, those discarded by the subgradient cuts, their
+    // ends, the ends whose anchored TPP was solved, and the pieces searched
+    // by bisection (with closed-form steps).
+    std::size_t pieces = 0, pieces_cut = 0, piece_ends = 0, piece_ends_evaluated = 0, pieces_searched = 0;
+
     // Algorithm 4.1, Step 2: ends of pieces given the restricted endpoint
     // certificate (endpoint_certificate), and pieces it skipped because an
     // end passed. Diagnostics only.
@@ -181,6 +192,10 @@ struct ConvexCycleDoubleOptions {
     // Evaluate every piece end of a boundary before bisecting any of its
     // pieces. false: edge by edge, ends then bisection (the earlier order).
     bool anchor_ends_first = true;
+    // Experiments of paper 1 (Section 4.1): false switches off the
+    // subgradient cuts (every piece is searched) or the closed-form steps
+    // (bisection alone). Both stay exact; the defaults are the method.
+    bool subgradient_cuts = true, closed_form_steps = true;
     ConvexCycleAnchorChoice anchor_choice = ConvexCycleAnchorChoice::FewestVertices;
     // Cooperative checkpoints; default standalone solves have no deadline.
     // Interrupted retains only completed certificates; contacts may be empty.
@@ -217,6 +232,11 @@ struct ConvexCycleOptions {
     bool bound_first = false;
     ConvexCycleAnchorChoice anchor_choice = ConvexCycleAnchorChoice::FewestVertices;
     bool straight_anchor = true, anchor_ends_first = true; // as in ConvexCycleDoubleOptions
+    // Experiments of paper 1 (Section 4.1): false switches off the
+    // subgradient cuts (every piece is searched) or the closed-form steps
+    // (bisection alone). Both stay exact; the defaults are the method.
+    bool subgradient_cuts = true, closed_form_steps = true;
+
     double max_seconds = std::numeric_limits<double>::infinity();
     std::function<bool()> stop_requested;
 };
