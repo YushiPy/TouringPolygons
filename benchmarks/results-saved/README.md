@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano do Ernesto de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
 | [paper1-dantzig-e60c30b-2026-11-30](paper1-dantzig-e60c30b-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com a construção exata sem mdcs, as coordenadas racionais em `O(log m)`, a interseção de blocos guiada por binary64 e a bisseção geométrica rumo a uma ponta (e60c30b, branch `deferred-recoveries`); substitui a 2bd9e80 no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-e60c30b-2026-11-30). |
 | [paper1-dantzig-2bd9e80-2026-11-30](paper1-dantzig-2bd9e80-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com blocos quase coincidentes na reconstrução e os TPPs ancorados exatos adiados para o fim do Passo 2 (2bd9e80, branch `deferred-recoveries`). Mesmos arquivos; resumo [abaixo](#paper1-dantzig-2bd9e80-2026-11-30). |
 | [paper1-dantzig-50ce2b7-2026-11-29](paper1-dantzig-50ce2b7-2026-11-29/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com o corte em toda ponta (Lema 4.3 sem hipótese de interior) e k = 4 nos anéis intersectantes (50ce2b7); substitui a 51e8790 no artigo. Resumo [abaixo](#paper1-dantzig-50ce2b7-2026-11-29). |
@@ -39,6 +40,62 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-c3d25ba-2026-12-06
+
+**Pergunta.** O plano do Ernesto de 05/12 para a nova Seção 4: o efeito de
+cada componente da busca (4.1), o ganho do binary64 primeiro sobre a
+aritmética racional (4.2), o Gurobi nos modos exato e tolerante (4.3) e a
+escala numa grade de k e m (4.4). As chaves e os contadores são só
+instrumentação (def7ce6); com tudo ligado o método é o de e60c30b.
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+section4 --workers 8` na dantzig, commit c3d25ba (main, árvore limpa), das
+17h07 às 17h51 de 06/12. g++-14 14.2.0, `-O3 -DNDEBUG`, `TPP_CXX_STANDARD=26`,
+Boost 1.86.0 baixado, GMP 6.3.0 do sistema, Ubuntu 24.04.3 LTS. Um processo
+por núcleo P, três repetições por chamada (mediana), exceto a escala (uma).
+- `components`: os 1638 ciclos e os 60 anéis com m ∈ {64, 512}, k ∈ {4, 8,
+  16, 32, 64}, três sementes, nas regras `eligible`, `-nocuts`, `-noclosed` e
+  `-nocuts-noclosed`; só o nosso método, limite de 60 s por chamada.
+- `arithmetic`: as mesmas instâncias, `eligible` contra `eligible-rational`
+  (a API racional, sem binary64), limite de 600 s.
+- `cycles`, `cycles-tolerant`: os 1638 ciclos contra o Gurobi, como antes.
+- `scaling`: anéis disjuntos e intersectantes com k ∈ {4, 16, 64, 256, 1024}
+  e m ∈ {16, 128, 1024, 8192, 65536}, k·m ≤ 2^21 (42 instâncias), uma
+  semente, uma repetição, nosso método e Gurobi com limite de 600 s cada.
+
+**Resultados.**
+- **Ciclos:** iguais a e60c30b dentro do ruído: exato 8,03× (18 derrotas),
+  tolerante 41,1× (6 derrotas), 1638/1638 ótimos exatos.
+- **Cortes** (anéis): TPPs ancorados 381 → 10523 sem cortes, pontas
+  calculadas 336 → 10454 de 17347; tempo 4,6× (média geométrica por anel;
+  3,5× disjuntos, 6,0× intersectantes). No corpus quase não mudam nada
+  (4622 → 5066 TPPs; 1,02×), porque as peças são poucas.
+- **Passo em forma fechada:** sem ele, as peças buscadas pedem ~200
+  sondagens cada no corpus (0,4 com ele) e a bisseção em binary64 não fecha
+  sozinha: 253 ciclos caem para os racionais (4 com o passo) e 10 não
+  terminam em 60 s (11 sem os dois componentes, mais 3 anéis). Nos que
+  terminam, 3,3× no corpus (mediana 1,00, porque só ~250 ciclos buscam
+  peças) e até 4,4·10^5× num ciclo.
+- **Racionais:** tudo em racionais custa 6,9× no corpus (mediana 7,8×,
+  decis 2,4–14,8×), 9,8× nos anéis disjuntos e 10,4× nos intersectantes,
+  com o mesmo ótimo em todas as instâncias. O binary64 primeiro recorre a
+  racionais em 4 dos 1638 ciclos (uma recuperação por ciclo; um no Passo 3)
+  e em nenhum anel.
+- **Escala:** as 42 instâncias resolvidas, nenhuma no limite; nosso máximo
+  27 s (intersectante k = 1024, n ≈ 1,05·10^6), o do Gurobi 244 s (mesma
+  instância). Com k = 1024 o tempo cresce quase linearmente em n (0,29 →
+  1,96 → 16,2 s para n = 16384 → 131072 → 1048453, disjuntos). O Gurobi é
+  mais rápido em 5 das 42: k = 1024, m = 16 nas duas famílias e os
+  intersectantes k = 4, m = 16; k = 64, m = 1024; e k = 4, m = 65536 (9,99
+  contra 9,71 s, com 178 TPPs ancorados).
+
+**Limitações.** A escala tem uma semente e uma repetição por ponto, e a grade
+para em 2^21 vértices sem que nenhum dos dois métodos chegue ao limite: ela
+não mostra onde o método deixa de resolver. Os contadores das regras sem
+passo em forma fechada somam as passadas em binary64 e em racionais, e os
+das chamadas interrompidas param no limite. "Racionais" é a API racional
+inteira, não só a recuperação.
 
 ## paper1-dantzig-e60c30b-2026-11-30
 
