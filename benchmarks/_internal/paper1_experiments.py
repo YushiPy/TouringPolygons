@@ -434,12 +434,15 @@ STEP_TOOLS = {
 	"anchor-probes": ["tpp-convex-anchor-probes"], "cycles": [CYCLE_TOOL],
 	"paths-scaling": ["tpp-convex-path-benchmark"], "cycles-tolerant": [CYCLE_TOOL],
 	"cycles-large": [CYCLE_TOOL], "cycles-large-tolerant": [CYCLE_TOOL],
+	"components": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
 }
 PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational",
 	"paths-targets", "paths-proposals", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
 	"paths-scaling", "summary"],
 	"scaling": ["build", "check", "paths-scaling", "summary"],
-	"cycles": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant", "summary"]}
+	"cycles": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant", "summary"],
+	# Section 4 as restructured on 06/12 (Ernesto's plan of 05/12).
+	"section4": ["build", "check", "components", "arithmetic", "cycles", "cycles-tolerant", "scaling", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -452,7 +455,8 @@ def step_build(context: Context) -> dict:
 	gurobi = [tool for tool in wanted if tool != "tpp-unordered"]
 	if gurobi:
 		built.update({tool: str(path) for tool, path in zip(gurobi, native_build.ensure_tools(gurobi, gurobi=True))})
-	return {"tools": built}
+	import paper1_cycles
+	return {"tools": built, "environment": paper1_cycles.build_environment()}
 
 
 def load_tools(context: Context) -> None:
@@ -1380,12 +1384,22 @@ def write_saved(context: Context, summary: dict) -> Path:
 			"construction_max_relative_deviation": max((e["construction_max_relative_deviation"] or 0 for e in scaling["table"]),
 				default=None)}
 		saved_paths_scaling(scaling["table"], directory)
+	for key in ("components", "arithmetic", "scaling", "environment"):
+		if summary.get(key):
+			saved[key] = summary[key]
+	import shutil
+	for name in ("components-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
+			"scaling-counters-per-instance.csv"):
+		if (out / name).exists():
+			shutil.copy2(out / name, directory / name)
 	(directory / "summary.json").write_text(json.dumps(saved, indent=1, default=str) + "\n")
 	return directory
 
 
 def write_summary(context: Context) -> dict:
 	summary = summarize(context)
+	import paper1_cycles
+	paper1_cycles.write_section4(context, summary)
 	saved = write_saved(context, summary)
 	(context.out / "summary.json").write_text(json.dumps(summary, indent=2, default=str) + "\n")
 	lines = [f"# Paper 1 experiments: {context.out.name}", "",
@@ -1428,6 +1442,9 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("cycles-tolerant", step_cycles_tolerant),
 	("cycles-large", step_cycles_large),
 	("cycles-large-tolerant", lambda context: step_cycles_large(context, tolerant=True)),
+	("components", lambda context: __import__("paper1_cycles").step_components(context)),
+	("arithmetic", lambda context: __import__("paper1_cycles").step_arithmetic(context)),
+	("scaling", lambda context: __import__("paper1_cycles").step_scaling(context)),
 	("paths-scaling", step_paths_scaling),
 	("summary", write_summary),
 ]

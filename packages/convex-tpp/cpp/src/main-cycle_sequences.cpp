@@ -51,9 +51,11 @@ double since(Clock::time_point began){return std::chrono::duration<double>(Clock
 void json(std::ostream &out,double value){if(std::isfinite(value))out<<value;else out<<"null";}
 
 struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quiet_NaN(),build=0,optimize=0,total=0;std::vector<Vector2> points;};
-GurobiRun gurobi(const Polygons &p,GRBEnv &env) {
+GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limits<double>::infinity()) {
     GurobiRun run;const auto began=Clock::now();
     GRBModel model(env);model.set(GRB_IntParam_Threads,1);
+    // The same cap as our calls (paper 1, Section 4.4): status 9 (TIME_LIMIT) past it.
+    if(std::isfinite(seconds))model.set(GRB_DoubleParam_TimeLimit,seconds);
     const size_t k=p.size();std::vector<std::array<GRBVar,2>> q(k);
     for(size_t i=0;i<k;++i) {
         q[i]={model.addVar(-GRB_INFINITY,GRB_INFINITY,0,GRB_CONTINUOUS),model.addVar(-GRB_INFINITY,GRB_INFINITY,0,GRB_CONTINUOUS)};
@@ -246,7 +248,7 @@ int main(int argc,char **argv) {
                 for(size_t turn=0;turn<solvers;++turn) {
                     const size_t which=(turn+size_t(repeat))%solvers;
                     if(which<anchors.size())mine[which]=ours(p,seconds,gap,config=="tolerant",anchors[which]);
-                    else socp=gurobi(p,env);
+                    else socp=gurobi(p,env,seconds);
                 }
                 const CertifiedRun proof=config=="exact"?certify(p,socp.points):CertifiedRun{};
                 if(!with_gurobi) {

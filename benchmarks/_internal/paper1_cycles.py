@@ -119,9 +119,46 @@ def power_state() -> str | None:
 		return None
 
 
+def build_environment() -> dict:
+	"""What the paper states about the build and the machine (paper 1, start of
+	Section 4): compiler and its version, release flags, GMP and Boost, from the
+	CMake cache of the Gurobi build, and the distribution and maximum clock."""
+	cache = native_build.build_directory(gurobi=True) / "CMakeCache.txt"
+	values: dict = {}
+	if cache.exists():
+		for line in cache.read_text(errors="replace").splitlines():
+			if ":" in line and "=" in line and not line.startswith(("//", "#")):
+				key, rest = line.split(":", 1)
+				values[key] = rest.split("=", 1)[1]
+	def run(command):
+		try:
+			return subprocess.run(command, capture_output=True, text=True, timeout=30).stdout.strip()
+		except (OSError, subprocess.SubprocessError):
+			return None
+	compiler = values.get("CMAKE_CXX_COMPILER")
+	out = {"cxx_compiler": compiler, "cxx_version": (run([compiler, "--version"]) or "").splitlines()[:1] if compiler else None,
+		"cxx_flags_release": values.get("CMAKE_CXX_FLAGS_RELEASE"), "cxx_standard": values.get("TPP_CXX_STANDARD"),
+		"boost_include": values.get("TPP_BOOST_INCLUDE_DIR"), "gmp_library": values.get("TPP_GMP_LIBRARY"),
+		"gmp_include": values.get("TPP_GMP_INCLUDE_DIR")}
+	header = Path(values.get("TPP_GMP_INCLUDE_DIR") or "/nonexistent") / "gmp.h"
+	if header.exists():
+		text = header.read_text(errors="replace")
+		parts = [next((line.split()[-1] for line in text.splitlines() if line.startswith(f"#define {name} ")), "?")
+			for name in ("__GNU_MP_VERSION", "__GNU_MP_VERSION_MINOR", "__GNU_MP_VERSION_PATCHLEVEL")]
+		out["gmp_version"] = ".".join(parts)
+	release = Path("/etc/os-release")
+	if release.exists():
+		out["os"] = next((line.split("=", 1)[1].strip('"') for line in release.read_text().splitlines()
+			if line.startswith("PRETTY_NAME=")), None)
+	lscpu = run(["lscpu"])
+	if lscpu:
+		out["cpu_max_mhz"] = next((line.split(":", 1)[1].strip() for line in lscpu.splitlines() if "max MHz" in line), None)
+	return out
+
+
 def step_build(context: Context) -> dict:
 	path = native_build.ensure_tools([TOOL], gurobi=True)[0]
-	return {"tools": {TOOL: str(path)}}
+	return {"tools": {TOOL: str(path)}, "environment": build_environment()}
 
 
 def load_tools(context: Context) -> None:
@@ -168,13 +205,19 @@ def large_cycle_instances(smoke: bool) -> list[dict]:
 	return instances
 
 
-def step_cycles(context: Context, step: str = "cycles", config: str = "exact", large: bool = False) -> dict:
+def step_cycles(context: Context, step: str = "cycles", config: str = "exact", large: bool = False,
+		instances: list[dict] | None = None, anchor: str | None = None, seconds: float | None = None,
+		repetitions: int | None = None) -> dict:
 	"""config exact: gap zero (the paper's runs). tolerant: gap 1e-6 times the
 	perimeter of the cycle through the polygons' vertex means, Gurobi's default
 	scale, with Algorithm 4.1 in binary64 first (tpp-convex-cycle-sequences
 	CONFIG); same instances and protocol."""
 	directory = context.step_dir(step)
-	instances = large_cycle_instances(context.smoke) if large else cycle_instances(context.cases(), context.smoke, context.args.limit)
+	if instances is None:
+		instances = large_cycle_instances(context.smoke) if large else cycle_instances(context.cases(), context.smoke, context.args.limit)
+	anchor = anchor or getattr(context.args, "anchor", None)
+	seconds = seconds or context.args.seconds
+	repetitions = 1 if context.smoke else (repetitions or REPETITIONS)
 	(directory / "plan.json").write_text(json.dumps([{key: item[key] for key in ("name", "case", "k", "regions")}
 		for item in instances]))
 	tasks = []
@@ -182,16 +225,130 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 		path = directory / "inputs" / f"{item['name']}.json"
 		path.parent.mkdir(parents=True, exist_ok=True)
 		path.write_text(json.dumps({"instances": [{"name": item["name"], "polygons": item["polygons"]}]}))
-		anchor = getattr(context.args, "anchor", None)
-		tasks.append({"command": [str(context.tools[TOOL]), str(path), "1" if context.smoke else str(REPETITIONS),
-			str(context.args.seconds), *([config] if config != "exact" or anchor else []), *([anchor] if anchor else [])],
+		rules = max(1, len((anchor or "eligible").split(",")))
+		tasks.append({"command": [str(context.tools[TOOL]), str(path), str(repetitions),
+			str(seconds), *([config] if config != "exact" or anchor else []), *([anchor] if anchor else [])],
 			"stdout": directory / "results" / f"{item['name']}.jsonl",
-			"timeout": REPETITIONS * (context.args.seconds + 600)})
+			"timeout": repetitions * (rules + 1) * (seconds + 600)})
 	failures = paper1.run_parallel(context, tasks, step)
-	return {"instances": len(instances), "config": config, "large": large, "anchor": getattr(context.args, "anchor", None),
-		"limit": context.args.limit, "seconds_cap": context.args.seconds,
+	return {"instances": len(instances), "config": config, "large": large, "anchor": anchor,
+		"limit": context.args.limit, "seconds_cap": seconds, "repetitions": repetitions,
 		"failures": failures, "git": workspace.git_state(), "power": power_state()}
 
+
+# ----------------------------------------------------- paper 1, Section 4 (06/12)
+# Ernesto's plan of 05/12: the components of the search (4.1), floating point
+# against rational arithmetic (4.2), Gurobi (4.3, the cycles steps) and a grid
+# in n and k (4.4). Every step uses the same tool, protocol and machine.
+
+COMPONENT_RULES = "eligible,eligible-nocuts,eligible-noclosed,eligible-nocuts-noclosed"
+ARITHMETIC_RULES = "eligible,eligible-rational"
+COMPONENT_SECONDS = 60.0
+SCALING_KS = (4, 16, 64, 256, 1024)
+SCALING_MS = (16, 128, 1024, 8192, 65536)
+SCALING_MAX_VERTICES = 2 ** 21
+
+
+def ring_instances(prefix: str, ks, ms, seeds: int, max_vertices: int | None = None) -> list[dict]:
+	"""The rings of large_cycle_instances, for any k and m (both families)."""
+	import math
+	instances = []
+	for family in ("disjoint", "intersecting"):
+		spacing, wobble = paper1.FAMILIES[family]
+		for k in ks:
+			for m in ms:
+				if max_vertices and k * m > max_vertices:
+					continue
+				for seed in range(seeds):
+					rng = random.Random(f"cycle-large-{family}-{k}-{m}-{seed}")
+					radius = spacing / (2 * math.sin(math.pi / k))
+					polygons = []
+					for i in range(k):
+						angle = 2 * math.pi * i / k
+						r = radius + (rng.uniform(-wobble, wobble) if family == "intersecting" else 0.0)
+						polygons.append(paper1.convex_polygon(rng, (r * math.cos(angle), r * math.sin(angle)),
+							rng.uniform(0.6, 1.0), m, rng.uniform(0.5, 1.0), paper1.FINE_SCALE))
+					instances.append({"name": f"{prefix}-{family}-k{k}-m{m}-s{seed}", "case": f"{prefix}-{family}", "k": k,
+						"family": family, "m": m, "regions": [], "polygons": polygons})
+	return instances
+
+
+def section4_instances(context: Context, ring_ms) -> list[dict]:
+	"""The corpus cycles and the rings with these m (k = 4 to 64, all seeds)."""
+	corpus = cycle_instances(context.cases(), context.smoke, context.args.limit)
+	if context.smoke:
+		return corpus + ring_instances("large", (4, 8), (64,), 1)
+	return corpus + ring_instances("large", LARGE_KS["disjoint"], ring_ms, LARGE_SEEDS)
+
+
+def step_components(context: Context) -> dict:
+	"""4.1: with and without the subgradient cuts and the closed-form steps,
+	ours alone (solo), on the corpus and the rings with m <= 512."""
+	return step_cycles(context, "components", "solo", instances=section4_instances(context, (64, 512)),
+		anchor=COMPONENT_RULES, seconds=COMPONENT_SECONDS)
+
+
+def step_arithmetic(context: Context) -> dict:
+	"""4.2: binary64 first against the whole method in rational arithmetic,
+	on the corpus and the rings with m <= 512 (small and medium)."""
+	return step_cycles(context, "arithmetic", "solo", instances=section4_instances(context, (64, 512)),
+		anchor=ARITHMETIC_RULES)
+
+
+def step_scaling(context: Context) -> dict:
+	"""4.4: rings on a grid of k and m (k m <= 2^21), one seed, ours and Gurobi
+	with the same cap, which stops each solver past it."""
+	instances = (ring_instances("scale", (4, 64), (16, 1024), 1) if context.smoke
+		else ring_instances("scale", SCALING_KS, SCALING_MS, 1, SCALING_MAX_VERTICES))
+	return step_cycles(context, "scaling", "exact", instances=instances, repetitions=1 if not context.smoke else None)
+
+
+RULE_FIELDS = ("anchored", "probes", "closed_form", "pieces", "pieces_cut", "piece_ends", "piece_ends_evaluated",
+	"pieces_searched", "rational_anchored", "rational_probes", "rational_cycle_recoveries", "rational_anchor_recoveries")
+
+
+def write_rules_per_instance(out: Path, step: str, target: Path) -> int:
+	"""One row per instance and rule: median time over the repetitions, the
+	status and the counters of the first repetition."""
+	import csv
+	by: dict = {}
+	for row in paper1.jsonl(sorted((out / step / "results").glob("*.jsonl"))):
+		by.setdefault((row["name"], row.get("anchor_rule", "eligible")), []).append(row)
+	with target.open("w", newline="") as file:
+		writer = csv.writer(file, lineterminator="\n")
+		writer.writerow(["name", "k", "n", "largest", "rule", "ms", "status", "step", "exact", *RULE_FIELDS])
+		for (name, rule) in sorted(by):
+			reps = by[(name, rule)]
+			ours = reps[0]["ours"]
+			writer.writerow([name, reps[0]["k"], reps[0]["vertices"], reps[0]["largest"], rule,
+				f"{paper1.median(row['ours']['mean'] for row in reps) * 1e3:.6g}", STATUS.get(ours["status"], ours["status"]),
+				ours.get("step"), ours.get("exact"), *(ours.get(field, "") for field in RULE_FIELDS)])
+	return len(by)
+
+
+def summarize_rules(out: Path, step: str) -> dict | None:
+	"""Per rule and instance set (corpus, rings): instances, exact, interrupted,
+	geometric mean and total of the times, and the summed counters."""
+	rows = paper1.jsonl(sorted((out / step / "results").glob("*.jsonl")))
+	if not rows:
+		return None
+	by: dict = {}
+	for row in rows:
+		by.setdefault((row["name"], row.get("anchor_rule", "eligible")), []).append(row)
+	groups: dict = {}
+	for (name, rule), reps in by.items():
+		kind = "rings" if name.startswith(("large-", "scale-")) else "corpus"
+		groups.setdefault((rule, kind), []).append((paper1.median(r["ours"]["mean"] for r in reps), reps[0]["ours"]))
+	summary: dict = {}
+	for (rule, kind), items in sorted(groups.items()):
+		entry = {"instances": len(items), "exact": sum(1 for _, o in items if o.get("exact")),
+			"interrupted": sum(1 for _, o in items if o["status"] == 6),
+			"geomean_ms": (paper1.geometric_mean(t * 1e3 for t, _ in items if t > 0) or 0),
+			"total_s": sum(t for t, _ in items)}
+		for field in RULE_FIELDS:
+			entry[field] = sum(o.get(field, 0) or 0 for _, o in items)
+		summary.setdefault(rule, {})[kind] = entry
+	return summary
 
 # --------------------------------------------------------------------------- summary
 
@@ -412,6 +569,22 @@ def write_summary(context: Context) -> dict:
 	if rows:
 		write_per_instance(context.out, context.out / "cycles-per-instance.csv")
 	return {"rows": len(rows)}
+
+
+def write_section4(context: Context, summary: dict) -> None:
+	"""The Section 4 steps, when they ran: per-instance CSVs and their summaries."""
+	for step in ("components", "arithmetic"):
+		if (context.out / step / "results").exists():
+			write_rules_per_instance(context.out, step, context.out / f"{step}-per-instance.csv")
+			summary[step] = summarize_rules(context.out, step)
+	if (context.out / "scaling" / "results").exists():
+		write_per_instance(context.out, context.out / "scaling-per-instance.csv", "scaling")
+		write_rules_per_instance(context.out, "scaling", context.out / "scaling-counters-per-instance.csv")
+		rows = paper1.jsonl(sorted((context.out / "scaling" / "results").glob("*.jsonl")))
+		summary["scaling"] = summarize_rules(context.out, "scaling")
+	build = context.out / "build" / "done.json"
+	if build.exists():
+		summary["environment"] = json.loads(build.read_text()).get("environment")
 
 
 STEPS: list[tuple[str, Callable[[Context], dict]]] = [
