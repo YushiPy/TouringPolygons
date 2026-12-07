@@ -1,0 +1,2553 @@
+{
+  "output": "dantzig-a4104b7",
+  "git": {
+    "revision": "a4104b7936ca952f30cfb1a95fa61125ffdae708",
+    "branch": "main",
+    "dirty": false
+  },
+  "machine": {
+    "host": "dantzig",
+    "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900K",
+    "cpus": 24,
+    "system": "Linux 6.8.0-149-generic"
+  },
+  "workers": 8,
+  "pinned_cores": [
+    [
+      0,
+      1
+    ],
+    [
+      2,
+      3
+    ],
+    [
+      4,
+      5
+    ],
+    [
+      6,
+      7
+    ],
+    [
+      8,
+      9
+    ],
+    [
+      10,
+      11
+    ],
+    [
+      12,
+      13
+    ],
+    [
+      14,
+      15
+    ],
+    [
+      16
+    ],
+    [
+      17
+    ],
+    [
+      18
+    ],
+    [
+      19
+    ],
+    [
+      20
+    ],
+    [
+      21
+    ],
+    [
+      22
+    ],
+    [
+      23
+    ]
+  ],
+  "gurobi_probe": {
+    "status": 2,
+    "objective": 4.472135951586859,
+    "build": 2.6514e-05,
+    "optimize": 0.000330585,
+    "total": 0.000357396
+  },
+  "steps": {
+    "cycles-large": {
+      "seconds": 438.6,
+      "failures": [],
+      "revision": "a4104b7936ca952f30cfb1a95fa61125ffdae708"
+    },
+    "cycles-large-tolerant": {
+      "seconds": 398.0,
+      "failures": [],
+      "revision": "a4104b7936ca952f30cfb1a95fa61125ffdae708"
+    }
+  },
+  "cycles_large": {
+    "disjoint-k16": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 36812.0,
+      "status": {
+        "FloatingPointLimit": 6,
+        "Optimal": 6
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.030388250999999998,
+      "ours_max_s": 0.464991985,
+      "gurobi_median_s": 0.27111081,
+      "gurobi_build_median_s": 0.019130933000000003,
+      "gurobi_optimize_median_s": 0.251853863,
+      "gurobi_over_ours_geomean": 10.717471887533685,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.0492867641149561e-07,
+        "max": 2.5175416666180054e-07
+      },
+      "anchored_tpps": {
+        "median": 4.5,
+        "max": 7,
+        "total": 52
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 11,
+        "certify_median_s": 0.035998290714285716,
+        "baseline_over_ours_geomean_certified": 10.727440438434035,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k32": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 73619.0,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.0931931045,
+      "ours_max_s": 1.888029702,
+      "gurobi_median_s": 0.6133568389999999,
+      "gurobi_build_median_s": 0.037928811,
+      "gurobi_optimize_median_s": 0.574042434,
+      "gurobi_over_ours_geomean": 7.083138087296056,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 6.239217905692144e-08,
+        "max": 3.105035991621119e-07
+      },
+      "anchored_tpps": {
+        "median": 4.5,
+        "max": 17,
+        "total": 69
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 8,
+        "certify_median_s": 0.07464548650000001,
+        "baseline_over_ours_geomean_certified": 6.683309361887218,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k4": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 9202.5,
+      "status": {
+        "FloatingPointLimit": 5,
+        "Optimal": 7
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.007795385066666667,
+      "ours_max_s": 0.224935396,
+      "gurobi_median_s": 0.0570365825,
+      "gurobi_build_median_s": 0.0047581494999999994,
+      "gurobi_optimize_median_s": 0.05226369,
+      "gurobi_over_ours_geomean": 11.017641164542699,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.56680356552831e-07,
+        "max": 8.877185305841202e-07
+      },
+      "anchored_tpps": {
+        "median": 7.5,
+        "max": 11,
+        "total": 81
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 11,
+        "certify_median_s": 0.009153366586538461,
+        "baseline_over_ours_geomean_certified": 12.129485759801076,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k64": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 147267.0,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.22846448549999998,
+      "ours_max_s": 6.172357725,
+      "gurobi_median_s": 3.165511682,
+      "gurobi_build_median_s": 0.07703447499999999,
+      "gurobi_optimize_median_s": 3.0864889405,
+      "gurobi_over_ours_geomean": 13.514232728682495,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 5.6018942019032786e-08,
+        "max": 1.8284394531635866e-07
+      },
+      "anchored_tpps": {
+        "median": 4.0,
+        "max": 20,
+        "total": 70
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 7,
+        "certify_median_s": 0.7426365605,
+        "baseline_over_ours_geomean_certified": 18.678901121819315,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k8": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 18409.0,
+      "status": {
+        "FloatingPointLimit": 9,
+        "Optimal": 3
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.01451514975,
+      "ours_max_s": 0.356006299,
+      "gurobi_median_s": 0.129691642,
+      "gurobi_build_median_s": 0.009505134,
+      "gurobi_optimize_median_s": 0.1199794505,
+      "gurobi_over_ours_geomean": 10.377618413239404,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 7.24374051515688e-08,
+        "max": 1.878843558294933e-07
+      },
+      "anchored_tpps": {
+        "median": 5.5,
+        "max": 9,
+        "total": 70
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 8,
+        "certify_median_s": 0.018567282076923076,
+        "baseline_over_ours_geomean_certified": 9.530317065660624,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k16": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 36815.5,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.10378065783333335,
+      "ours_max_s": 2.504107903,
+      "gurobi_median_s": 0.2443452995,
+      "gurobi_build_median_s": 0.019046128000000002,
+      "gurobi_optimize_median_s": 0.224991752,
+      "gurobi_over_ours_geomean": 2.798534618908019,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 8.960811385493278e-08,
+        "max": 3.166470148214377e-07
+      },
+      "anchored_tpps": {
+        "median": 8.0,
+        "max": 24,
+        "total": 130
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 10,
+        "certify_median_s": 0.035952496785714286,
+        "baseline_over_ours_geomean_certified": 2.6383465482235255,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k32": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 73635.5,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.180959103,
+      "ours_max_s": 6.668032635,
+      "gurobi_median_s": 0.5480870729999999,
+      "gurobi_build_median_s": 0.0374221485,
+      "gurobi_optimize_median_s": 0.510932944,
+      "gurobi_over_ours_geomean": 3.0321169157976553,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.0018392474038054e-07,
+        "max": 2.3741160806498557e-07
+      },
+      "anchored_tpps": {
+        "median": 6.0,
+        "max": 21,
+        "total": 92
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 11,
+        "certify_median_s": 0.07180634366666667,
+        "baseline_over_ours_geomean_certified": 3.378949578679385,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k4": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 9204.0,
+      "status": {
+        "FloatingPointLimit": 11,
+        "Optimal": 1
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.02162039825,
+      "ours_max_s": 0.5650815,
+      "gurobi_median_s": 0.052113374000000004,
+      "gurobi_build_median_s": 0.004819182,
+      "gurobi_optimize_median_s": 0.0471985265,
+      "gurobi_over_ours_geomean": 2.6858039856648213,
+      "gurobi_faster_instances": 1,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.9838813320021982e-07,
+        "max": 1.666736220988203e-05
+      },
+      "anchored_tpps": {
+        "median": 10.0,
+        "max": 38,
+        "total": 155
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 21,
+        "total": 22
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 8,
+        "certify_median_s": 0.009309289916666668,
+        "baseline_over_ours_geomean_certified": 3.5576349268081526,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k64": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 147256.5,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.5788782385,
+      "ours_max_s": 12.273451037,
+      "gurobi_median_s": 3.937737031,
+      "gurobi_build_median_s": 0.07543248150000001,
+      "gurobi_optimize_median_s": 3.8574312975,
+      "gurobi_over_ours_geomean": 4.4276875836788,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 4.9414140961489214e-08,
+        "max": 1.3394795719056908e-07
+      },
+      "anchored_tpps": {
+        "median": 12.5,
+        "max": 22,
+        "total": 146
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 9,
+        "certify_median_s": 0.15311265075,
+        "baseline_over_ours_geomean_certified": 4.251348787107984,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k8": {
+      "instances": 12,
+      "calls": 36,
+      "config": "exact",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 18407.0,
+      "status": {
+        "FloatingPointLimit": 12
+      },
+      "exact_optimal": 12,
+      "step": {
+        "2": 12
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.04596633025,
+      "ours_max_s": 1.047538012,
+      "gurobi_median_s": 0.12286019200000001,
+      "gurobi_build_median_s": 0.009504929,
+      "gurobi_optimize_median_s": 0.1133977635,
+      "gurobi_over_ours_geomean": 2.9310534142953752,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 36,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 7.796225445304911e-08,
+        "max": 2.3338481589190082e-07
+      },
+      "anchored_tpps": {
+        "median": 10.0,
+        "max": 19,
+        "total": 126
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 12,
+        "certified_optimal": 9,
+        "certify_median_s": 0.018656613583333332,
+        "baseline_over_ours_geomean_certified": 2.91317920182816,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m32768": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 502802,
+      "status": {
+        "FloatingPointLimit": 11,
+        "Optimal": 4
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.384894651,
+      "ours_max_s": 6.172357725,
+      "gurobi_median_s": 12.613573143,
+      "gurobi_build_median_s": 0.259808662,
+      "gurobi_optimize_median_s": 12.348624097,
+      "gurobi_over_ours_geomean": 18.716737479215453,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 5.94618194582153e-08,
+        "max": 2.5508440299547405e-07
+      },
+      "anchored_tpps": {
+        "median": 6,
+        "max": 20,
+        "total": 111
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 5,
+        "certify_median_s": 0.568815766,
+        "baseline_over_ours_geomean_certified": 21.430485819343904,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m4096": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 65433,
+      "status": {
+        "FloatingPointLimit": 10,
+        "Optimal": 5
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.0495077235,
+      "ours_max_s": 0.441428126,
+      "gurobi_median_s": 0.499769677,
+      "gurobi_build_median_s": 0.034475398,
+      "gurobi_optimize_median_s": 0.465870593,
+      "gurobi_over_ours_geomean": 6.73422699226861,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.1688964894006478e-07,
+        "max": 2.1473036314301313e-07
+      },
+      "anchored_tpps": {
+        "median": 5,
+        "max": 17,
+        "total": 102
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 10,
+        "certify_median_s": 0.066367531,
+        "baseline_over_ours_geomean_certified": 8.321664247855455,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m512": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 8192,
+      "status": {
+        "FloatingPointLimit": 14,
+        "Optimal": 1
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.009917531833333333,
+      "ours_max_s": 0.080209141,
+      "gurobi_median_s": 0.044263243,
+      "gurobi_build_median_s": 0.004229901,
+      "gurobi_optimize_median_s": 0.040084379,
+      "gurobi_over_ours_geomean": 8.762941673422858,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.0825258210946616e-07,
+        "max": 8.877185305841202e-07
+      },
+      "anchored_tpps": {
+        "median": 4,
+        "max": 12,
+        "total": 78
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 15,
+        "certify_median_s": 0.007866673,
+        "baseline_over_ours_geomean_certified": 9.906904348139406,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m64": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 1024,
+      "status": {
+        "FloatingPointLimit": 9,
+        "Optimal": 6
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.0007348098695652174,
+      "ours_max_s": 0.007438057,
+      "gurobi_median_s": 0.009619303,
+      "gurobi_build_median_s": 0.000669632,
+      "gurobi_optimize_median_s": 0.008995909,
+      "gurobi_over_ours_geomean": 10.286527701316267,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 4.000628574471062e-08,
+        "max": 3.105035991621119e-07
+      },
+      "anchored_tpps": {
+        "median": 3,
+        "max": 6,
+        "total": 51
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 15,
+        "certify_median_s": 0.0010099086,
+        "baseline_over_ours_geomean_certified": 11.295605181067629,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m32768": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 501114,
+      "status": {
+        "FloatingPointLimit": 15
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 1.7175534,
+      "ours_max_s": 12.273451037,
+      "gurobi_median_s": 11.729478023,
+      "gurobi_build_median_s": 0.261176645,
+      "gurobi_optimize_median_s": 11.455678061,
+      "gurobi_over_ours_geomean": 5.590082685593075,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 6.586895802950626e-08,
+        "max": 4.532805757336317e-07
+      },
+      "anchored_tpps": {
+        "median": 11,
+        "max": 23,
+        "total": 191
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 1,
+        "total": 1
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 5,
+        "certify_median_s": 1.024136242,
+        "baseline_over_ours_geomean_certified": 6.113706386388487,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m4096": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 65441,
+      "status": {
+        "FloatingPointLimit": 15
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.280950894,
+      "ours_max_s": 1.892257269,
+      "gurobi_median_s": 0.492501292,
+      "gurobi_build_median_s": 0.033948356,
+      "gurobi_optimize_median_s": 0.458669947,
+      "gurobi_over_ours_geomean": 2.0489213131552058,
+      "gurobi_faster_instances": 1,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 1.0247580276370615e-07,
+        "max": 1.666736220988203e-05
+      },
+      "anchored_tpps": {
+        "median": 8,
+        "max": 38,
+        "total": 206
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 21,
+        "total": 21
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 12,
+        "certify_median_s": 0.068239809,
+        "baseline_over_ours_geomean_certified": 2.613824948926043,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m512": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 8192,
+      "status": {
+        "FloatingPointLimit": 14,
+        "Optimal": 1
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.020921784333333332,
+      "ours_max_s": 0.249413561,
+      "gurobi_median_s": 0.044031232,
+      "gurobi_build_median_s": 0.004262142,
+      "gurobi_optimize_median_s": 0.039794598,
+      "gurobi_over_ours_geomean": 3.376139902911,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 9.817417599208055e-08,
+        "max": 3.166470148214377e-07
+      },
+      "anchored_tpps": {
+        "median": 8,
+        "max": 15,
+        "total": 136
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 15,
+        "certify_median_s": 0.008077565428571428,
+        "baseline_over_ours_geomean_certified": 3.8322422662155113,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m64": {
+      "instances": 15,
+      "calls": 45,
+      "config": "exact",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 1024,
+      "status": {
+        "FloatingPointLimit": 15
+      },
+      "exact_optimal": 15,
+      "step": {
+        "2": 15
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.0034209883333333334,
+      "ours_max_s": 0.040306543,
+      "gurobi_median_s": 0.009643016,
+      "gurobi_build_median_s": 0.000675137,
+      "gurobi_optimize_median_s": 0.008996978,
+      "gurobi_over_ours_geomean": 2.45130509542229,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 45,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 5.545425158686334e-08,
+        "max": 3.516029804752439e-07
+      },
+      "anchored_tpps": {
+        "median": 6,
+        "max": 13,
+        "total": 116
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 15,
+        "certified_optimal": 15,
+        "certify_median_s": 0.0012116501428571429,
+        "baseline_over_ours_geomean_certified": 2.7477332238375745,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "all": {
+      "instances": 120,
+      "calls": 360,
+      "config": "exact",
+      "calls_within_gap": 360,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 24551.0,
+      "status": {
+        "FloatingPointLimit": 103,
+        "Optimal": 17
+      },
+      "exact_optimal": 120,
+      "step": {
+        "2": 120
+      },
+      "step2_share": 1.0,
+      "step3_share": 0.0,
+      "ours_median_s": 0.04946796025,
+      "ours_max_s": 12.273451037,
+      "gurobi_median_s": 0.19857458249999999,
+      "gurobi_build_median_s": 0.012827474,
+      "gurobi_optimize_median_s": 0.185973334,
+      "gurobi_over_ours_geomean": 5.675769396462082,
+      "gurobi_faster_instances": 1,
+      "gurobi_status": {
+        "2": 120
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 360,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": 8.431666255174055e-08,
+        "max": 1.666736220988203e-05
+      },
+      "anchored_tpps": {
+        "median": 6.0,
+        "max": 38,
+        "total": 991
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 21,
+        "total": 22
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": {
+        "instances": 120,
+        "certified_optimal": 92,
+        "certify_median_s": 0.03311299575,
+        "baseline_over_ours_geomean_certified": 5.892155706452003,
+        "baseline_faster_certified": 0
+      },
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    }
+  },
+  "cycles_large_tolerant": {
+    "disjoint-k16": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 36812.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.008146395261363636,
+      "ours_max_s": 0.11737388,
+      "gurobi_median_s": 0.257124026,
+      "gurobi_build_median_s": 0.0187570935,
+      "gurobi_optimize_median_s": 0.23763518549999998,
+      "gurobi_over_ours_geomean": 47.48197113698116,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 4.5,
+        "max": 7,
+        "total": 52
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k32": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 73619.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.019802408,
+      "ours_max_s": 0.581041275,
+      "gurobi_median_s": 0.6966087795,
+      "gurobi_build_median_s": 0.037457256499999994,
+      "gurobi_optimize_median_s": 0.6578227995,
+      "gurobi_over_ours_geomean": 29.75454572357783,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 4.5,
+        "max": 17,
+        "total": 69
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k4": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 9202.5,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.0018674313356854839,
+      "ours_max_s": 0.0410177,
+      "gurobi_median_s": 0.0567991115,
+      "gurobi_build_median_s": 0.004701832,
+      "gurobi_optimize_median_s": 0.0520865935,
+      "gurobi_over_ours_geomean": 53.6986311561713,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 7.5,
+        "max": 11,
+        "total": 81
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k64": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 147267.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.05987119525,
+      "ours_max_s": 3.705464291,
+      "gurobi_median_s": 2.950938404,
+      "gurobi_build_median_s": 0.0762646475,
+      "gurobi_optimize_median_s": 2.8736398395,
+      "gurobi_over_ours_geomean": 42.372700489715065,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 4.0,
+        "max": 20,
+        "total": 70
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-k8": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 18409.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.0034298916802325582,
+      "ours_max_s": 0.08993675,
+      "gurobi_median_s": 0.13127861,
+      "gurobi_build_median_s": 0.0094704875,
+      "gurobi_optimize_median_s": 0.12181162350000001,
+      "gurobi_over_ours_geomean": 49.663770891329015,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 5.5,
+        "max": 9,
+        "total": 70
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k16": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 36815.5,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.0517121631,
+      "ours_max_s": 1.933860692,
+      "gurobi_median_s": 0.27451520599999996,
+      "gurobi_build_median_s": 0.019084437500000002,
+      "gurobi_optimize_median_s": 0.2554519635,
+      "gurobi_over_ours_geomean": 5.596278450000792,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 8.0,
+        "max": 24,
+        "total": 130
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k32": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 73635.5,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.091540989,
+      "ours_max_s": 4.865247056,
+      "gurobi_median_s": 0.6103218874999999,
+      "gurobi_build_median_s": 0.0374465535,
+      "gurobi_optimize_median_s": 0.5729282895000001,
+      "gurobi_over_ours_geomean": 6.148328110204606,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 6.0,
+        "max": 21,
+        "total": 91
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k4": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 9204.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.008844610205882354,
+      "ours_max_s": 0.17383357,
+      "gurobi_median_s": 0.0522286655,
+      "gurobi_build_median_s": 0.004677740499999999,
+      "gurobi_optimize_median_s": 0.047511218499999994,
+      "gurobi_over_ours_geomean": 8.371668725305739,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 9.5,
+        "max": 17,
+        "total": 121
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k64": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 147256.5,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.342783401,
+      "ours_max_s": 9.772407108,
+      "gurobi_median_s": 4.0164022925,
+      "gurobi_build_median_s": 0.07847833350000001,
+      "gurobi_optimize_median_s": 3.937674952,
+      "gurobi_over_ours_geomean": 6.960274739716046,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 12.5,
+        "max": 22,
+        "total": 146
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-k8": {
+      "instances": 12,
+      "calls": 36,
+      "config": "tolerant",
+      "calls_within_gap": 36,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 18407.0,
+      "status": {
+        "GapClosed": 12
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 12
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.019295935107142857,
+      "ours_max_s": 0.746236517,
+      "gurobi_median_s": 0.1240522765,
+      "gurobi_build_median_s": 0.009442500999999999,
+      "gurobi_optimize_median_s": 0.114655733,
+      "gurobi_over_ours_geomean": 5.799704974858055,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 12
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 9.5,
+        "max": 19,
+        "total": 120
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m32768": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 502802,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.106162253,
+      "ours_max_s": 3.705464291,
+      "gurobi_median_s": 11.03778674,
+      "gurobi_build_median_s": 0.257216282,
+      "gurobi_optimize_median_s": 10.780050539,
+      "gurobi_over_ours_geomean": 60.61855105920583,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 6,
+        "max": 20,
+        "total": 111
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m4096": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 65433,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.0139796545,
+      "ours_max_s": 0.132141738,
+      "gurobi_median_s": 0.515816974,
+      "gurobi_build_median_s": 0.034654217,
+      "gurobi_optimize_median_s": 0.481158593,
+      "gurobi_over_ours_geomean": 28.17294872811309,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 5,
+        "max": 17,
+        "total": 102
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m512": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 8192,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.00201065248,
+      "ours_max_s": 0.0381292805,
+      "gurobi_median_s": 0.045145246,
+      "gurobi_build_median_s": 0.004265164,
+      "gurobi_optimize_median_s": 0.040866059,
+      "gurobi_over_ours_geomean": 46.10606234375455,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 4,
+        "max": 12,
+        "total": 78
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "disjoint-m64": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 1024,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.00014668586510263931,
+      "ours_max_s": 0.002271128217391304,
+      "gurobi_median_s": 0.009733971,
+      "gurobi_build_median_s": 0.000622411,
+      "gurobi_optimize_median_s": 0.009108019,
+      "gurobi_over_ours_geomean": 46.3810954379238,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 3,
+        "max": 6,
+        "total": 51
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m32768": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 501114,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.87461622,
+      "ours_max_s": 9.772407108,
+      "gurobi_median_s": 11.698130908,
+      "gurobi_build_median_s": 0.258995314,
+      "gurobi_optimize_median_s": 11.429403911,
+      "gurobi_over_ours_geomean": 11.740734338828466,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 10,
+        "max": 23,
+        "total": 174
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m4096": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 65441,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.12630938,
+      "ours_max_s": 1.491166048,
+      "gurobi_median_s": 0.547521737,
+      "gurobi_build_median_s": 0.033988592,
+      "gurobi_optimize_median_s": 0.513528249,
+      "gurobi_over_ours_geomean": 4.646572076997687,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 8,
+        "max": 24,
+        "total": 182
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m512": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 8192,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.009672804166666667,
+      "ours_max_s": 0.194264364,
+      "gurobi_median_s": 0.04414078,
+      "gurobi_build_median_s": 0.004203823,
+      "gurobi_optimize_median_s": 0.039987152,
+      "gurobi_over_ours_geomean": 6.684476485679917,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 8,
+        "max": 15,
+        "total": 136
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "intersecting-m64": {
+      "instances": 15,
+      "calls": 45,
+      "config": "tolerant",
+      "calls_within_gap": 45,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 1024,
+      "status": {
+        "GapClosed": 15
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 15
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.0016816106999999999,
+      "ours_max_s": 0.0270412715,
+      "gurobi_median_s": 0.009645528,
+      "gurobi_build_median_s": 0.000630435,
+      "gurobi_optimize_median_s": 0.009005988,
+      "gurobi_over_ours_geomean": 4.9034889042058385,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 15
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 6,
+        "max": 13,
+        "total": 116
+      },
+      "bisection_probes": {
+        "median": 0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    },
+    "all": {
+      "instances": 120,
+      "calls": 360,
+      "config": "tolerant",
+      "calls_within_gap": 360,
+      "gurobi_below_proved_lower": {
+        "calls": 0,
+        "share": 0.0,
+        "max_relative": 0.0
+      },
+      "vertices_median": 24551.0,
+      "status": {
+        "GapClosed": 120
+      },
+      "exact_optimal": 0,
+      "step": {
+        "2": 120
+      },
+      "step2_share": null,
+      "step3_share": null,
+      "ours_median_s": 0.01743594525,
+      "ours_max_s": 9.772407108,
+      "gurobi_median_s": 0.2005732905,
+      "gurobi_build_median_s": 0.0126185675,
+      "gurobi_optimize_median_s": 0.188107783,
+      "gurobi_over_ours_geomean": 16.860373007390905,
+      "gurobi_faster_instances": 0,
+      "gurobi_status": {
+        "2": 120
+      },
+      "gurobi_below_L": {
+        "calls": 0,
+        "of": 0,
+        "share": null,
+        "max_relative": 0.0
+      },
+      "gurobi_relative_error": {
+        "median": null,
+        "max": null
+      },
+      "anchored_tpps": {
+        "median": 6.0,
+        "max": 24,
+        "total": 950
+      },
+      "bisection_probes": {
+        "median": 0.0,
+        "max": 0,
+        "total": 0
+      },
+      "rational_anchor_recoveries": {
+        "instances": 0,
+        "total": 0
+      },
+      "gurobi_certified": null,
+      "rational_search": {
+        "instances": 0,
+        "anchored_total": 0,
+        "probes_total": 0
+      }
+    }
+  },
+  "environment": {
+    "cxx_compiler": "/usr/bin/g++-14",
+    "cxx_version": [
+      "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+    ],
+    "cxx_flags_release": "-O3 -DNDEBUG",
+    "cxx_standard": "26",
+    "boost_include": "/home/gabrielushijima/TouringPolygons/.cache/deps/boost/boost_1_86_0",
+    "gmp_library": "/usr/lib/x86_64-linux-gnu/libgmp.so",
+    "gmp_include": "/usr/include/x86_64-linux-gnu",
+    "gmp_version": "6.3.0",
+    "os": "Ubuntu 24.04.3 LTS",
+    "cpu_max_mhz": "5200,0000"
+  },
+  "note": "Only the rings of Table tab:large are kept. The scaling-limit step of this run lost 8 of its 18 instances (stack overflow at k = 16384, kills of the 2^23-point instances run together, the task timeout past the certification of Gurobi's points) and was run again at 106ca60."
+}

@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-a4104b7-2026-12-06](paper1-dantzig-a4104b7-2026-12-06/summary.json) | Os 120 anéis da Tabela tab:large do artigo 1 na revisão da nova Seção 4 (`--profile section4-extra`, código de c3d25ba), nos modos exato e tolerante contra o Gurobi. Tabelas por instância em [`cycles-large-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-a4104b7-2026-12-06). |
 | [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano do Ernesto de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
 | [paper1-dantzig-e60c30b-2026-11-30](paper1-dantzig-e60c30b-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com a construção exata sem mdcs, as coordenadas racionais em `O(log m)`, a interseção de blocos guiada por binary64 e a bisseção geométrica rumo a uma ponta (e60c30b, branch `deferred-recoveries`); substitui a 2bd9e80 no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-e60c30b-2026-11-30). |
 | [paper1-dantzig-2bd9e80-2026-11-30](paper1-dantzig-2bd9e80-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com blocos quase coincidentes na reconstrução e os TPPs ancorados exatos adiados para o fim do Passo 2 (2bd9e80, branch `deferred-recoveries`). Mesmos arquivos; resumo [abaixo](#paper1-dantzig-2bd9e80-2026-11-30). |
@@ -40,6 +41,44 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-a4104b7-2026-12-06
+
+**Pergunta.** A Tabela tab:large (§4.5.2) na mesma revisão do resto da nova
+Seção 4, e uma grade de escala além de 2^21 pontos, para ver onde o método
+deixa de resolver dentro do limite.
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+section4-extra --workers 8` na dantzig, commit a4104b7 (main, árvore limpa;
+o código C++ é o de c3d25ba), das 18h56 às 20h03 de 06/12, com o ambiente de
+c3d25ba. `cycles-large` e `cycles-large-tolerant`: os 120 anéis (k ∈ {4, 8,
+16, 32, 64}, m ∈ {64, 512, 4096, 32768}, três sementes, duas famílias), três
+repetições por chamada (mediana), contra o Gurobi, gap zero e tolerante.
+
+**Resultados.**
+- Iguais a e60c30b dentro do ruído: as 120 instâncias no Passo 2, todas
+  ótimas exatas no modo exato; 6 TPPs ancorados na mediana e 38 no máximo;
+  bisseção em 2 instâncias (22 sondagens), nenhuma recuperação racional.
+- Modo exato mais rápido que o Gurobi nos 60 disjuntos (18,7× em média
+  geométrica com m = 32768) e em 59 dos 60 intersectantes (2,05× a 5,59×
+  conforme m; a exceção é intersectante k = 4, m = 4096, s0: 115 contra 89
+  ms). O mais lento: intersectante k = 64, m = 32768, 12,3 s contra 46 s.
+- Modo tolerante mais rápido nas 120 (60,6× nos disjuntos com m = 32768).
+- Gurobi com certificação: 92 de 120 certificadas, todas as 60 com m ≤ 512,
+  5,9× o nosso exato em média geométrica, nunca mais rápido. Excesso do
+  Gurobi sobre o ótimo: até 1,7·10^-5 (um intersectante com k = 4), no
+  máximo 8,9·10^-7 nos outros; nunca abaixo do nosso limitante inferior.
+- As medianas por linha do Gurobi pareado com o exato e com o tolerante
+  diferem até 12,5% (duas linhas); por instância, até 35%.
+
+**Limitações.** Só os anéis ficam aqui. A etapa `scaling-limit` desta rodada
+perdeu 8 das 18 instâncias: segfault por estouro de pilha com k = 16384
+intersectante (os mapas direcionais recursam uma vez por polígono), as quatro
+instâncias de 2^23 pontos mortas pelo sistema ao rodarem juntas com o Gurobi,
+e k = 16384 disjunta além do tempo da tarefa por certificar os pontos do
+Gurobi (1000 s com k = 4096). Corrigido em 106ca60 (pilha de 1 GiB, um
+processo por vez, sem certificar o Gurobi, perfil `section4-limit`) e rodado
+de novo.
 
 ## paper1-dantzig-c3d25ba-2026-12-06
 
