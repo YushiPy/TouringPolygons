@@ -561,6 +561,19 @@ Very large k can exhaust the recursive stack, and rational bit growth can make
 large instances expensive. These are practical limits and separate from the
 specific paper counterexample.
 
+The stack limit was measured on 2026-12-06. A lazy query at level i builds the
+cones it tests at level i-1, which locate queries at level i-2, and so on:
+`locate`, `locate_cell`, `build_vertex` and `virtual_source_trail` nest once per
+polygon. That takes about 1 KB of stack per level (arm64, -O3). A ring of
+k = 16384 intersecting polygons with 16 vertices each crashed with 12 MB of
+stack and ran with 16 MB. On Linux it crashed with the 8 MB default (run
+dantzig-a4104b7, step scaling-limit). `tpp-convex-cycle-sequences` now runs its
+work on a thread with a 1 GiB stack. The stack is reserved, not committed, and
+everything runs on that one thread, so the thread-local state (deadline,
+counters, GMP pool) behaves as before. A library caller with thousands of
+intersecting polygons needs the same: a thread whose stack has a few kilobytes
+per polygon.
+
 ## Final handoff
 
 At the user's request, investigation stopped after the following final checks:

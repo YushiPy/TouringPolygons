@@ -248,12 +248,12 @@ SCALING_KS = (4, 16, 64, 256, 1024)
 SCALING_MS = (16, 128, 1024, 8192, 65536)
 SCALING_MAX_VERTICES = 2 ** 21
 # Past the grid of step scaling, where it stopped well within the cap (06/12): more
-# and larger polygons, up to 2^23 points, with at most four processes, since
+# and larger polygons, up to 2^23 points, one process at a time, since
 # Gurobi's model grows with the number of edges.
 SCALING_LIMIT_KS = (4, 16, 64, 256, 1024, 4096, 16384)
 SCALING_LIMIT_MS = (16, 128, 1024, 8192, 65536, 524288)
 SCALING_LIMIT_MAX_VERTICES = 2 ** 23
-SCALING_LIMIT_WORKERS = 4
+SCALING_LIMIT_WORKERS = 1
 
 
 def ring_instances(prefix: str, ks, ms, seeds: int, max_vertices: int | None = None) -> list[dict]:
@@ -323,11 +323,15 @@ def scaling_limit_instances(smoke: bool) -> list[dict]:
 
 def step_scaling_limit(context: Context) -> dict:
 	"""4.4 continued: where the method stops solving within the cap, with Gurobi
-	under the same cap; one seed, one repetition, at most four processes."""
+	under the same cap; one seed, one repetition, one process at a time (the
+	instances of 2^23 points take tens of gigabytes with Gurobi; four at once
+	were killed by the system on dantzig, run dantzig-a4104b7). Gurobi's points
+	are not certified ("uncertified"): Section 4.4 compares the two solvers'
+	times only, and certifying took 1000 s at k = 4096."""
 	workers = context.workers
 	context.workers = min(workers, SCALING_LIMIT_WORKERS)
 	try:
-		return step_cycles(context, "scaling-limit", "exact", instances=scaling_limit_instances(context.smoke),
+		return step_cycles(context, "scaling-limit", "uncertified", instances=scaling_limit_instances(context.smoke),
 			repetitions=1 if not context.smoke else None)
 	finally:
 		context.workers = workers

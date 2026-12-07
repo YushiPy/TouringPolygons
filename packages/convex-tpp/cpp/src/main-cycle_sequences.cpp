@@ -13,7 +13,9 @@
 // "-nocuts" (no subgradient cuts: every piece is searched), "-noclosed" (no
 // closed-form steps: bisection alone) and "-rational" (the whole method in
 // rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
-// CONFIG "solo" is "exact" without Gurobi and its certification.
+// CONFIG "solo" is "exact" without Gurobi and its certification;
+// "uncertified" is "exact" without the certification of Gurobi's points
+// (Section 4.4, where only the two solvers' times are compared).
 // "vertices" and "vertices-nopass" are older names of "eligible".
 // CONFIG: exact (default; gap zero, as in paper 1); tolerant (Algorithm 4.1
 // with a gap of 1e-6 times the perimeter of the cycle through the polygons'
@@ -30,10 +32,18 @@
 // back to back: "seconds" is the first call and "mean" the average of the
 // block that follows it. SECONDS caps each of our calls (Interrupted, status 6).
 // Gurobi: the model with unit normals, default parameters and one thread,
-// built at every call, as in tpp-convex-vertex-scaling.
+// built at every call, as in tpp-convex-vertex-scaling. Its memory is capped at
+// three quarters of the machine's (status 17, MEM_LIMIT, past it), so that an
+// instance too large for Gurobi is reported instead of killed by the system.
+// The work runs on a thread with a 1 GiB stack: the directional maps of
+// intersecting polygons recurse once per polygon (about 1 KB of stack per
+// level), and 16384 polygons overflow the 8 MB of the main thread. The stack
+// is reserved, not committed: pages are used only when touched.
 #include "solvers/gmp_pool.h"
 #include "tpp_convex.h"
 #include <gurobi_c++.h>
+#include <pthread.h>
+#include <unistd.h>
 #include <boost/property_tree/json_parser.hpp>
 #include <array>
 #include <chrono>
@@ -54,8 +64,10 @@ struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quie
 GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limits<double>::infinity()) {
     GurobiRun run;const auto began=Clock::now();
     GRBModel model(env);model.set(GRB_IntParam_Threads,1);
+    model.set(GRB_DoubleParam_MemLimit,0.75*double(sysconf(_SC_PHYS_PAGES))*double(sysconf(_SC_PAGESIZE))/1e9);
     // The same cap as our calls (paper 1, Section 4.4): status 9 (TIME_LIMIT) past it.
     if(std::isfinite(seconds))model.set(GRB_DoubleParam_TimeLimit,seconds);
+    try {
     const size_t k=p.size();std::vector<std::array<GRBVar,2>> q(k);
     for(size_t i=0;i<k;++i) {
         q[i]={model.addVar(-GRB_INFINITY,GRB_INFINITY,0,GRB_CONTINUOUS),model.addVar(-GRB_INFINITY,GRB_INFINITY,0,GRB_CONTINUOUS)};
@@ -87,6 +99,10 @@ GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limit
     run.total=since(began);
     if(model.get(GRB_IntAttr_SolCount))
         for(size_t i=0;i<k;++i)run.points.push_back({q[i][0].get(GRB_DoubleAttr_X),q[i][1].get(GRB_DoubleAttr_X)});
+    } catch(const GRBException &e) {
+        if(e.getErrorCode()!=GRB_ERROR_OUT_OF_MEMORY)throw;
+        run=GurobiRun{};run.status=GRB_MEM_LIMIT;run.total=since(began);
+    }
     return run;
 }
 
@@ -202,11 +218,9 @@ void print(const OursRun &run) {
 }
 }
 
-int main(int argc,char **argv) {
-    // Before any GMP allocation (solvers/gmp_pool.h).
-    tpp::detail::install_gmp_pool();
+int run(int argc,char **argv) {
     try {
-        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|tolerant|oracle|solo [ANCHOR]]");
+        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|uncertified|tolerant|oracle|solo [ANCHOR]]");
         const std::string config=argc>=5?argv[4]:"exact";
         // ANCHOR may list several rules, separated by commas: each repetition
         // runs all of them and Gurobi in a rotating order, one line per rule.
@@ -218,24 +232,38 @@ int main(int argc,char **argv) {
         }
         std::vector<Anchor> anchors;for(const auto &n:anchor_names)anchors.push_back(anchor_rule(n));
         const bool with_gurobi=config!="solo";
-        if(config!="exact"&&config!="tolerant"&&config!="oracle"&&config!="solo")throw std::invalid_argument("unknown configuration "+config);
+        if(config!="exact"&&config!="uncertified"&&config!="tolerant"&&config!="oracle"&&config!="solo")throw std::invalid_argument("unknown configuration "+config);
         const int repeats=std::stoi(argv[2]);if(repeats<1)throw std::invalid_argument("Positive repetition count required");
         const double seconds=std::stod(argv[3]);
-        boost::property_tree::ptree input;read_json(argv[1],input);
+        // The instances are read first and the parsed JSON released: its tree
+        // takes several times the memory of the polygons (gigabytes for 2^23 points).
+        std::vector<std::pair<std::string,Polygons>> instances;
+        {
+            boost::property_tree::ptree input;read_json(argv[1],input);
+            for(const auto &[key,item]:input.get_child("instances")) {
+                Polygons p;
+                for(const auto &[key2,polygon]:item.get_child("polygons")) {
+                    std::vector<Vector2> region;
+                    for(const auto &[key3,point]:polygon){auto it=point.begin();const double x=it++->second.get_value<double>();region.push_back({x,it->second.get_value<double>()});}
+                    p.push_back(std::move(region));
+                }
+                instances.emplace_back(item.get<std::string>("name"),std::move(p));
+            }
+        }
         GRBEnv env(true);env.set(GRB_IntParam_OutputFlag,0);env.start();
         std::cout<<std::setprecision(17);
-        bool warmed=false;
-        for(const auto &[key,item]:input.get_child("instances")) {
-            const auto name=item.get<std::string>("name");Polygons p;size_t vertices=0,largest=0;
-            for(const auto &[key2,polygon]:item.get_child("polygons")) {
-                std::vector<Vector2> region;
-                for(const auto &[key3,point]:polygon){auto it=point.begin();const double x=it++->second.get_value<double>();region.push_back({x,it->second.get_value<double>()});}
-                vertices+=region.size();largest=std::max(largest,region.size());p.push_back(std::move(region));
-            }
-            // First touch of the code and of Gurobi's environment, once per process.
-            if(!warmed){if(with_gurobi)gurobi(p,env);warmed=true;}
+        // First touch of Gurobi's environment, once per process, on the cycle
+        // through the first three polygons: the whole instance would cost as
+        // much as the measured call (minutes for the largest of Section 4.4).
+        if(with_gurobi&&!instances.empty()) {
+            const auto &first=instances.front().second;
+            gurobi(Polygons(first.begin(),first.begin()+std::min<size_t>(3,first.size())),env);
+        }
+        for(const auto &[name,p]:instances) {
+            size_t vertices=0,largest=0;
+            for(const auto &region:p){vertices+=region.size();largest=std::max(largest,region.size());}
             double gap=0;
-            if(config!="exact"&&config!="solo") {
+            if(config!="exact"&&config!="uncertified"&&config!="solo") {
                 std::vector<Vector2> means;
                 for(const auto &region:p){Vector2 c{0,0};for(auto v:region)c=c+v;means.push_back(c*(1.0/region.size()));}
                 double perimeter=0;
@@ -278,4 +306,17 @@ int main(int argc,char **argv) {
         }
     } catch(const GRBException &e){std::cerr<<"Gurobi: "<<e.getMessage()<<'\n';return 2;}
       catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
+}
+
+int main(int argc,char **argv) {
+    // Before any GMP allocation (solvers/gmp_pool.h).
+    tpp::detail::install_gmp_pool();
+    struct Call{int argc;char **argv;int status=1;} call{argc,argv};
+    pthread_attr_t attributes;pthread_attr_init(&attributes);
+    pthread_attr_setstacksize(&attributes,size_t(1)<<30);
+    pthread_t thread;
+    if(pthread_create(&thread,&attributes,[](void *data)->void*{auto &c=*static_cast<Call*>(data);c.status=run(c.argc,c.argv);return nullptr;},&call)!=0)
+        {std::cerr<<"could not start the worker thread\n";return 1;}
+    pthread_join(thread,nullptr);pthread_attr_destroy(&attributes);
+    return call.status;
 }

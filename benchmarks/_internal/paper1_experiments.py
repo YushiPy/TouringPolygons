@@ -446,7 +446,10 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	"section4": ["build", "check", "components", "arithmetic", "cycles", "cycles-tolerant", "scaling", "summary"],
 	# What Section 4 still needed after the run of c3d25ba (06/12): the rings of
 	# Table tab:large on the same revision, and the grid past 2^21 points.
-	"section4-extra": ["build", "check", "cycles-large", "cycles-large-tolerant", "scaling-limit", "summary"]}
+	"section4-extra": ["build", "check", "cycles-large", "cycles-large-tolerant", "scaling-limit", "summary"],
+	# The grid again, one process at a time and without certifying Gurobi,
+	# after the crash at k = 16384 and the kills of run dantzig-a4104b7.
+	"section4-limit": ["build", "check", "scaling-limit", "summary"]}
 
 
 def step_build(context: Context) -> dict:
