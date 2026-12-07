@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-0581235-2026-12-06](paper1-dantzig-0581235-2026-12-06/summary.json) | A grade `scaling-limit` do artigo 1 (`--profile section4-limit`): 18 anéis de 2^18 a 2^23 pontos com k até 16384, uma chamada por instância, limite de 600 s, nosso método contra o Gurobi sem certificação. Tabelas por instância em [`scaling-limit-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-per-instance.csv) e [`scaling-limit-counters-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-counters-per-instance.csv); resumo [abaixo](#paper1-dantzig-0581235-2026-12-06). |
 | [paper1-dantzig-a4104b7-2026-12-06](paper1-dantzig-a4104b7-2026-12-06/summary.json) | Os 120 anéis da Tabela tab:large do artigo 1 na revisão da nova Seção 4 (`--profile section4-extra`, código de c3d25ba), nos modos exato e tolerante contra o Gurobi. Tabelas por instância em [`cycles-large-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-a4104b7-2026-12-06). |
 | [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano do Ernesto de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
 | [paper1-dantzig-e60c30b-2026-11-30](paper1-dantzig-e60c30b-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com a construção exata sem mdcs, as coordenadas racionais em `O(log m)`, a interseção de blocos guiada por binary64 e a bisseção geométrica rumo a uma ponta (e60c30b, branch `deferred-recoveries`); substitui a 2bd9e80 no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-e60c30b-2026-11-30). |
@@ -41,6 +42,49 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-0581235-2026-12-06
+
+**Pergunta.** Onde o método deixa de resolver dentro de 600 s, e onde o Gurobi
+para, numa grade de anéis maior que a de c3d25ba (que resolveu tudo até 2^21
+pontos).
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+section4-limit` na dantzig, commit 0581235 (main, árvore limpa; o código C++
+é o de 106ca60), das 22h34 às 23h59 de 06/12. Grade: anéis disjuntos e
+intersectantes, semente 0, k ∈ {4, 16, 64, 1024, 4096, 16384} com m até
+524288 e no máximo 2^23 pontos, menos as células já na grade de c3d25ba (18
+instâncias). Um processo por vez, uma chamada por instância, configuração
+`uncertified` (gap zero; os pontos do Gurobi não são certificados), limite de
+600 s para o nosso método e para o Gurobi (uma thread, `MemLimit` de 75% da
+memória física, aquecido no ciclo dos três primeiros polígonos).
+
+**Resultados.**
+- Nosso método resolveu 17 das 18 com o ótimo exato (Passo 2 em 16; Passo 3
+  em intersectante k = 4096, m = 16, 363 s, 143 TPPs ancorados). Não resolveu
+  intersectante k = 16384, m = 16 (2^18 pontos): parou em 600 s no Passo 3
+  com 179 TPPs ancorados. Disjuntas: todas resolvidas, a mais lenta k =
+  16384, m = 128 (280 s).
+- 2^23 pontos (k = 1024, m = 8192): nosso 46,5 s (disjunta) e 377 s
+  (intersectante); o Gurobi parou por memória (status 17) em ~194 s nas duas.
+  2^22 pontos (k = 4096, m = 1024): nosso 255 s e 245 s; o Gurobi parou no
+  limite de tempo (status 9) nas duas.
+- Com k ≤ 64 e m grande (2^19 a 2^22 pontos) o nosso é 6,8× a 53× mais
+  rápido (k = 4, m = 524288 disjunta: 0,65 s contra 33 s).
+- Com k ≥ 4096 e m ≤ 128 o Gurobi é mais rápido em 7 das 8 (0,56 s a 67 s
+  contra 1,7 s a 363 s do nosso) e resolve em 2,6 s a instância em que
+  paramos; a exceção é intersectante k = 4096, m = 128 (7,8 s contra 13,7 s).
+- Intersectante k = 1024, m = 8192: o nosso (377 s) é a única resolução.
+- Excesso relativo do Gurobi sobre o nosso limitante inferior: no máximo
+  1,7·10^-7 nas instâncias que os dois resolveram.
+
+**Limitações.** Uma chamada por instância e uma semente: tempos sem
+repetição. Os pontos do Gurobi não foram certificados, então o seu valor é
+numérico. Todos os 18 processos terminaram com SIGSEGV depois de imprimir:
+`run()` não retornava valor no caminho de sucesso (comportamento indefinido
+que o GCC 14 com -O3 transforma em salto inválido). As linhas de resultado
+já estavam escritas e descarregadas (`std::endl`) e estão completas;
+corrigido em 7f7f379.
 
 ## paper1-dantzig-a4104b7-2026-12-06
 

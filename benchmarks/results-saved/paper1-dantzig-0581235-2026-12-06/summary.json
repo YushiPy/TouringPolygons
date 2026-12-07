@@ -1,0 +1,118 @@
+{
+ "output": "dantzig-0581235",
+ "git": {
+  "revision": "058123564cd59ec3be65d62a3a4ba0fcbd15307a",
+  "branch": "main",
+  "dirty": false
+ },
+ "machine": {
+  "host": "dantzig",
+  "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900K",
+  "cpus": 24,
+  "system": "Linux 6.8.0-149-generic"
+ },
+ "workers": 16,
+ "pinned_cores": [
+  [
+   0,
+   1
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   4,
+   5
+  ],
+  [
+   6,
+   7
+  ],
+  [
+   8,
+   9
+  ],
+  [
+   10,
+   11
+  ],
+  [
+   12,
+   13
+  ],
+  [
+   14,
+   15
+  ],
+  [
+   16
+  ],
+  [
+   17
+  ],
+  [
+   18
+  ],
+  [
+   19
+  ],
+  [
+   20
+  ],
+  [
+   21
+  ],
+  [
+   22
+  ],
+  [
+   23
+  ]
+ ],
+ "gurobi_probe": {
+  "status": 2,
+  "objective": 4.472135951586859,
+  "build": 4.8869e-05,
+  "optimize": 0.000426018,
+  "total": 0.000475357
+ },
+ "steps": {},
+ "scaling_limit": {
+  "eligible": {
+   "rings": {
+    "instances": 18,
+    "exact": 17,
+    "interrupted": 1,
+    "geomean_ms": 29348.57869311973,
+    "total_s": 2396.153401152,
+    "anchored": 511,
+    "probes": 312,
+    "closed_form": 347,
+    "pieces": 829799,
+    "pieces_cut": 287639,
+    "piece_ends": 829799,
+    "piece_ends_evaluated": 208,
+    "pieces_searched": 17,
+    "rational_anchored": 159,
+    "rational_probes": 141,
+    "rational_cycle_recoveries": 2,
+    "rational_anchor_recoveries": 15
+   }
+  }
+ },
+ "environment": {
+  "cxx_compiler": "/usr/bin/g++-14",
+  "cxx_version": [
+   "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.1) 14.2.0"
+  ],
+  "cxx_flags_release": "-O3 -DNDEBUG",
+  "cxx_standard": "26",
+  "boost_include": "/home/gabrielushijima/TouringPolygons/.cache/deps/boost/boost_1_86_0",
+  "gmp_library": "/usr/lib/x86_64-linux-gnu/libgmp.so",
+  "gmp_include": "/usr/include/x86_64-linux-gnu",
+  "gmp_version": "6.3.0",
+  "os": "Ubuntu 24.04.3 LTS",
+  "cpu_max_mhz": "5200,0000"
+ }
+}
