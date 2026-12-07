@@ -434,7 +434,7 @@ STEP_TOOLS = {
 	"anchor-probes": ["tpp-convex-anchor-probes"], "cycles": [CYCLE_TOOL],
 	"paths-scaling": ["tpp-convex-path-benchmark"], "cycles-tolerant": [CYCLE_TOOL],
 	"cycles-large": [CYCLE_TOOL], "cycles-large-tolerant": [CYCLE_TOOL],
-	"components": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
+	"components": [CYCLE_TOOL], "components-large": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
 	"scaling-limit": [CYCLE_TOOL],
 }
 PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational",
@@ -449,7 +449,12 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	"section4-extra": ["build", "check", "cycles-large", "cycles-large-tolerant", "scaling-limit", "summary"],
 	# The grid again, one process at a time and without certifying Gurobi,
 	# after the crash at k = 16384 and the kills of run dantzig-a4104b7.
-	"section4-limit": ["build", "check", "scaling-limit", "summary"]}
+	"section4-limit": ["build", "check", "scaling-limit", "summary"],
+	# All of Section 4 on one revision, after the closed forms at the right end
+	# of the bracket left the exact search (Ernesto's note, 06/12), with the
+	# rings of m = 4096 with and without the cuts (his other note).
+	"section4-all": ["build", "check", "components", "components-large", "arithmetic", "cycles", "cycles-tolerant",
+		"cycles-large", "cycles-large-tolerant", "scaling", "scaling-limit", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -1391,11 +1396,11 @@ def write_saved(context: Context, summary: dict) -> Path:
 			"construction_max_relative_deviation": max((e["construction_max_relative_deviation"] or 0 for e in scaling["table"]),
 				default=None)}
 		saved_paths_scaling(scaling["table"], directory)
-	for key in ("components", "arithmetic", "scaling", "scaling_limit", "environment"):
+	for key in ("components", "components_large", "arithmetic", "scaling", "scaling_limit", "environment"):
 		if summary.get(key):
 			saved[key] = summary[key]
 	import shutil
-	for name in ("components-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
+	for name in ("components-per-instance.csv", "components-large-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
 			"scaling-counters-per-instance.csv", "scaling-limit-per-instance.csv", "scaling-limit-counters-per-instance.csv"):
 		if (out / name).exists():
 			shutil.copy2(out / name, directory / name)
@@ -1450,6 +1455,7 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("cycles-large", step_cycles_large),
 	("cycles-large-tolerant", lambda context: step_cycles_large(context, tolerant=True)),
 	("components", lambda context: __import__("paper1_cycles").step_components(context)),
+	("components-large", lambda context: __import__("paper1_cycles").step_components_large(context)),
 	("arithmetic", lambda context: __import__("paper1_cycles").step_arithmetic(context)),
 	("scaling", lambda context: __import__("paper1_cycles").step_scaling(context)),
 	("scaling-limit", lambda context: __import__("paper1_cycles").step_scaling_limit(context)),

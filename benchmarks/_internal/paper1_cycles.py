@@ -244,6 +244,12 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 COMPONENT_RULES = "eligible,eligible-nocuts,eligible-noclosed,eligible-nocuts-noclosed"
 ARITHMETIC_RULES = "eligible,eligible-rational"
 COMPONENT_SECONDS = 60.0
+# How the effect of the cuts grows with m (Ernesto's note in Section 4.2,
+# 06/12): the rings with m = 4096, with and without the cuts, under a cap far
+# above what any call needs, so that every call finishes.
+COMPONENT_LARGE_RULES = "eligible,eligible-nocuts"
+COMPONENT_LARGE_M = 4096
+COMPONENT_LARGE_SECONDS = 3600.0
 SCALING_KS = (4, 16, 64, 256, 1024)
 SCALING_MS = (16, 128, 1024, 8192, 65536)
 SCALING_MAX_VERTICES = 2 ** 21
@@ -293,6 +299,15 @@ def step_components(context: Context) -> dict:
 	ours alone (solo), on the corpus and the rings with m <= 512."""
 	return step_cycles(context, "components", "solo", instances=section4_instances(context, (64, 512)),
 		anchor=COMPONENT_RULES, seconds=COMPONENT_SECONDS)
+
+
+def step_components_large(context: Context) -> dict:
+	"""4.1 continued: with and without the cuts on the rings with m = 4096
+	(k = 4 to 64, three seeds, both families), ours alone, cap of one hour."""
+	instances = (ring_instances("large", (4, 8), (512,), 1) if context.smoke
+		else ring_instances("large", LARGE_KS["disjoint"], (COMPONENT_LARGE_M,), LARGE_SEEDS))
+	return step_cycles(context, "components-large", "solo", instances=instances,
+		anchor=COMPONENT_LARGE_RULES, seconds=COMPONENT_LARGE_SECONDS)
 
 
 def step_arithmetic(context: Context) -> dict:
@@ -607,10 +622,10 @@ def write_summary(context: Context) -> dict:
 
 def write_section4(context: Context, summary: dict) -> None:
 	"""The Section 4 steps, when they ran: per-instance CSVs and their summaries."""
-	for step in ("components", "arithmetic"):
+	for step in ("components", "components-large", "arithmetic"):
 		if (context.out / step / "results").exists():
 			write_rules_per_instance(context.out, step, context.out / f"{step}-per-instance.csv")
-			summary[step] = summarize_rules(context.out, step)
+			summary[step.replace("-", "_")] = summarize_rules(context.out, step)
 	for step in ("scaling", "scaling-limit"):
 		if (context.out / step / "results").exists():
 			write_per_instance(context.out, context.out / f"{step}-per-instance.csv", step)
