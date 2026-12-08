@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
 | [paper1-dantzig-0581235-2026-12-06](paper1-dantzig-0581235-2026-12-06/summary.json) | A grade `scaling-limit` do artigo 1 (`--profile section4-limit`): 18 anéis de 2^18 a 2^23 pontos com k até 16384, uma chamada por instância, limite de 600 s, nosso método contra o Gurobi sem certificação. Tabelas por instância em [`scaling-limit-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-per-instance.csv) e [`scaling-limit-counters-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-counters-per-instance.csv); resumo [abaixo](#paper1-dantzig-0581235-2026-12-06). |
 | [paper1-dantzig-a4104b7-2026-12-06](paper1-dantzig-a4104b7-2026-12-06/summary.json) | Os 120 anéis da Tabela tab:large do artigo 1 na revisão da nova Seção 4 (`--profile section4-extra`, código de c3d25ba), nos modos exato e tolerante contra o Gurobi. Tabelas por instância em [`cycles-large-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-a4104b7-2026-12-06). |
 | [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano do Ernesto de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
@@ -42,6 +43,54 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-9979613-2026-12-07
+
+**Pergunta.** As duas notas do Ernesto na Seção 4 do artigo 1: (1) tirar do
+código os passos em forma fechada na ponta direita do intervalo (a894978),
+que quebravam a cota de κ = 4 passos em forma fechada entre duas bisseções, e
+refazer a seção sem eles; (2) mostrar como o efeito dos cortes cresce com m,
+rodando os anéis com m = 4096 com e sem cortes, com limite folgado.
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+section4-all --workers 8` na dantzig, commit 9979613 (main, árvore limpa;
+código C++ de cb96fc9 mais o `return 0` de 7f7f379), das 21h29 às 23h57 de
+07/12, GCC 14.2 em C++26 com `-O3 -DNDEBUG`, GMP 6.3.0, Boost 1.86, Gurobi
+13.0.3 (uma thread). Mesmas etapas e protocolos de c3d25ba (componentes e
+aritmética com 60 s e 600 s por chamada, ciclos e anéis com três repetições e
+mediana, grade de escala com uma chamada e 600 s), a4104b7 (anéis da Tabela
+tab:large) e 0581235 (18 anéis maiores, um processo por vez, Gurobi sem
+certificação e com `MemLimit` de 75% da memória física: 0,75 × 125,5 GiB ≈ 101·10^9 bytes). Etapa nova
+`components-large`: os 30 anéis com m = 4096 (k ∈ {4, 8, 16, 32, 64}, três
+sementes, duas famílias), regras `eligible` e `eligible-nocuts`, três
+repetições, 3600 s por chamada.
+
+**Resultados.**
+- Sem os passos na ponta direita, nada muda fora da busca em racionais.
+  Comparando os registros brutos sem os tempos: ciclos, ciclos tolerantes,
+  escala e os 120 anéis idênticos a c3d25ba e a4104b7 (status, contagens,
+  comprimentos e objetivos do Gurobi). Mudaram só os contadores da busca
+  racional: a variante só em racionais em 21 instâncias, o anel intersectante
+  k = 64, m = 512 sem cortes e sem forma fechada (que para em 60 s nas duas
+  rodadas) e os passos em forma fechada racionais das duas instâncias de m =
+  16 com k ≥ 4096 (196 → 139 e 7 → 4). Tempos dentro do ruído.
+- Anéis com m = 4096: as duas regras resolveram os 30 com o ótimo exato, com
+  o mesmo comprimento. Com cortes, 308 TPPs ancorados, 0,2% das pontas
+  calculadas e 33% das peças descartadas; sem cortes, 73 509 TPPs ancorados
+  e 59,7% das pontas. Sem cortes leva 53× o tempo em média geométrica (47×
+  nos disjuntos, 59× nos intersectantes; de 5,0× a 256× por instância); o
+  mais lento, intersectante k = 64, s2, leva 238 s contra 1,5 s. Nos 60 anéis
+  com m ≤ 512 a razão é 4,5×.
+- Ciclos: o modo exato mais rápido que o Gurobi em 1621 das 1638 (antes
+  1620), 8,1× em média geométrica; o tolerante 41,4×. Anéis: 119 de 120 no
+  modo exato.
+- 18 anéis maiores: mesmos 17 de 18 resolvidos; intersectante k = 4096, m = 16
+  em 362 s no Passo 3 (146 TPPs ancorados e 138 sondagens em racionais, como
+  em 0581235).
+
+**Limitações.** Uma rodada por configuração; nos 18 anéis maiores e na grade
+de escala, uma chamada por instância. O Gurobi não é certificado nos 18 anéis
+maiores. As outras limitações são as de c3d25ba, a4104b7 e 0581235.
 
 ## paper1-dantzig-0581235-2026-12-06
 
