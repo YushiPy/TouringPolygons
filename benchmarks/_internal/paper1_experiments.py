@@ -435,7 +435,7 @@ STEP_TOOLS = {
 	"paths-scaling": ["tpp-convex-path-benchmark"], "cycles-tolerant": [CYCLE_TOOL],
 	"cycles-large": [CYCLE_TOOL], "cycles-large-tolerant": [CYCLE_TOOL],
 	"components": [CYCLE_TOOL], "components-large": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
-	"scaling-limit": [CYCLE_TOOL],
+	"scaling-limit": [CYCLE_TOOL], "components-noclosed": [CYCLE_TOOL], "bound-grid": [CYCLE_TOOL],
 }
 PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational",
 	"paths-targets", "paths-proposals", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
@@ -454,7 +454,12 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# of the bracket left the exact search (Ernesto's note, 06/12), with the
 	# rings of m = 4096 with and without the cuts (his other note).
 	"section4-all": ["build", "check", "components", "components-large", "arithmetic", "cycles", "cycles-tolerant",
-		"cycles-large", "cycles-large-tolerant", "scaling", "scaling-limit", "summary"]}
+		"cycles-large", "cycles-large-tolerant", "scaling", "scaling-limit", "summary"],
+	# Ernesto's notes of 08/12: Gurobi's visit points tested exactly (the cycle
+	# steps again, with the test), the ten cycles without the closed-form steps
+	# and without a time limit, and the rings against the bound of cor:cost.
+	"section4-notes": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
+		"components-noclosed", "bound-grid", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -1396,11 +1401,13 @@ def write_saved(context: Context, summary: dict) -> Path:
 			"construction_max_relative_deviation": max((e["construction_max_relative_deviation"] or 0 for e in scaling["table"]),
 				default=None)}
 		saved_paths_scaling(scaling["table"], directory)
-	for key in ("components", "components_large", "arithmetic", "scaling", "scaling_limit", "environment"):
+	for key in ("components", "components_large", "components_noclosed", "arithmetic", "bound_grid", "scaling",
+			"scaling_limit", "environment"):
 		if summary.get(key):
 			saved[key] = summary[key]
 	import shutil
-	for name in ("components-per-instance.csv", "components-large-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
+	for name in ("components-per-instance.csv", "components-large-per-instance.csv", "components-noclosed-per-instance.csv",
+			"bound-grid-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
 			"scaling-counters-per-instance.csv", "scaling-limit-per-instance.csv", "scaling-limit-counters-per-instance.csv"):
 		if (out / name).exists():
 			shutil.copy2(out / name, directory / name)
@@ -1459,6 +1466,8 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("arithmetic", lambda context: __import__("paper1_cycles").step_arithmetic(context)),
 	("scaling", lambda context: __import__("paper1_cycles").step_scaling(context)),
 	("scaling-limit", lambda context: __import__("paper1_cycles").step_scaling_limit(context)),
+	("components-noclosed", lambda context: __import__("paper1_cycles").step_components_noclosed(context)),
+	("bound-grid", lambda context: __import__("paper1_cycles").step_bound_grid(context)),
 	("paths-scaling", step_paths_scaling),
 	("summary", write_summary),
 ]

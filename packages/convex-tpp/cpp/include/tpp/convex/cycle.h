@@ -7,6 +7,9 @@
 namespace tpp {
 // GapClosed: binary64 bounds proved on the input close the requested
 // max_gap, without the exact KKT test; it does not assert exact optimality.
+// ToleranceReached: boundary_search_width (Algorithm 3.1 with a tolerance)
+// ended every piece at width eps without a candidate closing max_gap; the
+// contacts are the shortest anchored cycle found, unproved (no lower bound).
 // Which boundaries Algorithm 4.1 searches when the polygons are not pairwise
 // disjoint (pairwise disjoint polygons always search the one with fewest
 // vertices). P_i is eligible when P_{i-1} or P_{i+1} misses int(P_i) (a
@@ -15,7 +18,7 @@ namespace tpp {
 // eligible polygon with fewest vertices, and every boundary when none is
 // eligible; EveryBoundary searches them all.
 enum class ConvexCycleAnchorChoice { EveryBoundary, FewestVertices };
-enum class ConvexCycleStatus { InvalidInput, UnsupportedIntersection, Optimal, FloatingPointLimit, OracleFailure, CertifiedBound, Interrupted, ProposalLimit, GapClosed };
+enum class ConvexCycleStatus { InvalidInput, UnsupportedIntersection, Optimal, FloatingPointLimit, OracleFailure, CertifiedBound, Interrupted, ProposalLimit, GapClosed, ToleranceReached };
 
 struct ConvexCycleTimings {
     // Exclusive work: certification includes checks during rational recovery.
@@ -165,6 +168,16 @@ struct ConvexCycleDoubleOptions {
     // contacts, satisfy U-L <= max_gap. Candidates that do not close go on to
     // the exact rebuild, and Step 3 still runs when Step 2 ends open.
     bool boundary_search_gap = false;
+    // Paper 1, Algorithm 3.1 with a tolerance eps (Corollary cor:cost), for the
+    // experiment of Section 4.4 (08/12): with boundary_search_gap and a
+    // positive value eps here, the binary64 boundary search bisects each piece
+    // of an edge from a to b only until (r-l)|b-a| <= eps/2 (Step 3.3), with
+    // midpoints alone (no simplest-rational or geometric probes), and max_gap
+    // plays the role of the tour optimality test (a threshold at rounding
+    // level). When no candidate closes max_gap, it returns the shortest
+    // anchored cycle found (Step 4) with status ToleranceReached, unproved and
+    // without the exact path. 0 (the default) leaves the search unchanged.
+    double boundary_search_width = 0;
     // Algorithm 4.1, Step 2 (the exact path's binary64 search): before
     // bisecting a piece of an anchor edge, rebuild the anchored cycle at each
     // end exactly, with the anchor pinned there, and give it the exact

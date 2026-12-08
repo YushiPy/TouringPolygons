@@ -37,6 +37,9 @@ namespace {
 // into their results (one solve at a time per thread). Defaults change nothing.
 struct SearchInstrument {
     bool cuts=true,closed_form=true;
+    // Algorithm 3.1 with a tolerance: the width eps of Step 3.3 (binary64
+    // boundary search only, ConvexCycleDoubleOptions::boundary_search_width).
+    double width=0;
     std::size_t pieces=0,pieces_cut=0,piece_ends=0,piece_ends_evaluated=0,pieces_searched=0;
 };
 thread_local SearchInstrument search_instrument;
@@ -222,6 +225,8 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
             std::size_t closed_form_run=0;
             for(;;) {
                 detail::cycle_checkpoint();
+                if constexpr(std::is_same_v<S,double>)
+                    if(search_instrument.width>0&&(right-left)*edge.external().length()<=search_instrument.width/2)break;
                 if(inside()&&closed_form_run<kClosedFormRun) {
                     ++closed_form_run;const S t=*next;next.reset();if(probe(t))break;continue;
                 }
@@ -230,6 +235,7 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
                 const S mid=(left+right)/2;
                 if(mid==left||mid==right)break; // Only reachable in finite arithmetic.
                 if(probe(mid))break;
+                if constexpr(std::is_same_v<S,double>)if(search_instrument.width>0)continue;
                 const S candidate=simplest_rational(left,right);
                 if(candidate>left&&candidate<right&&probe(candidate))break;
             }
@@ -1229,6 +1235,8 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                     int proposer=from_right?1:-1;bool geometric_turn=true;
                     for(;;) {
                         detail::cycle_checkpoint();
+                        if constexpr(std::is_same_v<S,double>)
+                            if(search_instrument.width>0&&(right-left)*e.external().length()<=search_instrument.width/2)break;
                         auto probe=[&](const S &t) {
                             if(probes)++*probes;
                             const auto q=evaluate(anchor,a+e*t);
@@ -1264,7 +1272,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                             // hold there, and the bisection is plain.
                             int toward=0;
                             if(next&&!inside())toward=*next>=right&&proposer<0?1:*next<=left&&proposer>0?-1:0;
-                            if(toward&&geometric_turn) {
+                            if(toward&&geometric_turn&&!(search_instrument.width>0)) {
                                 geometric_turn=false;
                                 const S end=toward>0?right:left;
                                 const auto x=(a+e*end).external(),direction=e.external();
@@ -1293,6 +1301,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                             if(m==a+e*left||m==a+e*right)break;
                         }
                         if(probe(midpoint))break;
+                        if constexpr(std::is_same_v<S,double>)if(search_instrument.width>0)continue;
                         const S candidate=simplest_rational(left,right);
                         if(candidate>left&&candidate<right&&probe(candidate))break;
                     }
@@ -2117,6 +2126,8 @@ bool float_first_boundary_search(ConvexCycleDoubleResult &result,const std::vect
         return true;
     };
     auto solved=[&]{return closed;};
+    const bool width_mode=options.boundary_search_width>0;
+    search_instrument.width=width_mode?options.boundary_search_width:0;
     try {
         // Step 1: a common point gives the zero cycle.
         auto joint=p.front();
@@ -2176,6 +2187,15 @@ bool float_first_boundary_search(ConvexCycleDoubleResult &result,const std::vect
     // minimum at a kink of F, which the closed-form steps never land on, then
     // ends the search once the gap closes.
     double best_anchored=INFINITY;
+    // Algorithm 3.1 with a tolerance (width_mode): the shortest anchored cycle
+    // of every kind, returned in Step 4 when no candidate passes the test.
+    double best_length=INFINITY;DPolygon best_cycle;
+    auto remember=[&](const DPolygon &q) {
+        if(!width_mode)return;
+        double length=0;
+        for(size_t i=0;i<k;++i)length+=(q[(i+1)%k].external()-q[i].external()).length();
+        if(length<best_length){best_length=length;best_cycle=q;}
+    };
     auto anchored=[&](size_t anchor,const ConvexArithmeticPoint<double> &x) {
         detail::cycle_checkpoint();
         ++result.anchored_solves;
@@ -2203,8 +2223,10 @@ bool float_first_boundary_search(ConvexCycleDoubleResult &result,const std::vect
                 candidate=forward>=0&&backward<=0;
             }
             if(candidate)prove(q);
+            remember(q);
             return q;
         }
+        remember(q);
         double length=0;
         for(size_t i=0;i<k;++i)length+=(q[(i+1)%k].external()-q[i].external()).length();
         if(length<best_anchored){best_anchored=length;prove(q);}
@@ -2233,7 +2255,16 @@ bool float_first_boundary_search(ConvexCycleDoubleResult &result,const std::vect
         }
     } catch(const detail::CycleInterrupted &) {throw;}
     catch(const std::exception &error){result.diagnostic=error.what();}
-    return closed&&finish(2);
+    search_instrument.width=0;
+    if(closed)return finish(2);
+    if(width_mode&&!best_cycle.empty()) {
+        result.contacts.clear();for(const auto &v:best_cycle)result.contacts.push_back(v.external());
+        result.certificate.status=ConvexCycleCertificateStatus::Feasible;
+        result.certificate.lower_bound=NAN;result.certificate.upper_bound=best_length;
+        result.status=ConvexCycleStatus::ToleranceReached;result.method_step=4;
+        return true;
+    }
+    return false;
 }
 } // namespace
 

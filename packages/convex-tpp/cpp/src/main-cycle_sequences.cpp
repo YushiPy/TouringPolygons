@@ -14,6 +14,12 @@
 // closed-form steps: bisection alone) and "-rational" (the whole method in
 // rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
 // CONFIG "solo" is "exact" without Gurobi and its certification;
+// "solo-tolerant" is "tolerant" without Gurobi; "solo-width" is Algorithm
+// 3.1 with the tolerance eps of Corollary cor:cost, without Gurobi (Section
+// 4.4 of 08/12): the tolerant gap (1e-6 times the perimeter through the vertex
+// means) is the width eps of the bisection (boundary_search_width), and the
+// tour optimality test is the proved gap at 1e-6 of it (rounding level);
+// without a passing tour it returns the shortest anchored cycle unproved;
 // "uncertified" is "exact" without the certification of Gurobi's points
 // (Section 4.4, where only the two solvers' times are compared).
 // "vertices" and "vertices-nopass" are older names of "eligible".
@@ -41,10 +47,12 @@
 // is reserved, not committed: pages are used only when touched.
 #include "solvers/gmp_pool.h"
 #include "tpp_convex.h"
+#include "tpp/convex/rational.h"
 #include <gurobi_c++.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <boost/property_tree/json_parser.hpp>
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -61,6 +69,49 @@ double since(Clock::time_point began){return std::chrono::duration<double>(Clock
 void json(std::ostream &out,double value){if(std::isfinite(value))out<<value;else out<<"null";}
 
 struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quiet_NaN(),build=0,optimize=0,total=0;std::vector<Vector2> points;};
+
+// Gurobi's visit points against their polygons (paper 1, Section 4.5, note of
+// 08/12): each binary64 point is tested in rational arithmetic, exactly, and
+// for each point outside its polygon the distance to the polygon is computed
+// in binary64 (a magnitude, not a proof). Untimed.
+struct Feasibility{size_t outside=0;double max_distance=0;};
+Feasibility feasibility(const Polygons &p,const std::vector<Vector2> &points) {
+    using R=tpp::ConvexRational;Feasibility out;
+    if(points.size()!=p.size())return out;
+    for(size_t i=0;i<p.size();++i) {
+        const auto &poly=p[i];const auto q=points[i];const size_t m=poly.size();
+        auto cross=[&](Vector2 a,Vector2 b,Vector2 c){return (R(b.x)-R(a.x))*(R(c.y)-R(a.y))-(R(b.y)-R(a.y))*(R(c.x)-R(a.x));};
+        bool inside=true;
+        if(m==1)inside=poly[0].x==q.x&&poly[0].y==q.y;
+        else {
+            R area=0;for(size_t j=0;j<m;++j)area+=R(poly[j].x)*R(poly[(j+1)%m].y)-R(poly[(j+1)%m].x)*R(poly[j].y);
+            const int orientation=area>0?1:(area<0?-1:0);
+            if(orientation==0) {
+                // Degenerate (a segment): inside if collinear with and between two vertices.
+                inside=false;
+                for(size_t j=0;j<m&&!inside;++j)for(size_t l=j+1;l<m&&!inside;++l) {
+                    const auto a=poly[j],b=poly[l];
+                    if(cross(a,b,q)!=0)continue;
+                    const R t=(R(q.x)-R(a.x))*(R(b.x)-R(a.x))+(R(q.y)-R(a.y))*(R(b.y)-R(a.y));
+                    const R len=(R(b.x)-R(a.x))*(R(b.x)-R(a.x))+(R(b.y)-R(a.y))*(R(b.y)-R(a.y));
+                    inside=t>=0&&t<=len;
+                }
+            } else
+                for(size_t j=0;j<m&&inside;++j)if(orientation*cross(poly[j],poly[(j+1)%m],q)<0)inside=false;
+        }
+        if(inside)continue;
+        ++out.outside;
+        double best=std::numeric_limits<double>::infinity();
+        for(size_t j=0;j<m;++j) {
+            const auto a=poly[j],b=poly[(j+1)%m],d=b-a,w=q-a;
+            const double len=d.dot(d);
+            const double t=len>0?std::clamp(w.dot(d)/len,0.0,1.0):0.0;
+            const auto e=q-(a+d*t);best=std::min(best,std::sqrt(e.dot(e)));
+        }
+        out.max_distance=std::max(out.max_distance,best);
+    }
+    return out;
+}
 GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limits<double>::infinity()) {
     GurobiRun run;const auto began=Clock::now();
     GRBModel model(env);model.set(GRB_IntParam_Threads,1);
@@ -159,7 +210,7 @@ OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
     return run;
 }
 
-OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,const Anchor &anchor) {
+OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,const Anchor &anchor,bool width=false) {
     if(anchor.rational)return ours_rational(p,seconds,anchor);
     tpp::ConvexCycleDoubleOptions options;
     options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
@@ -169,6 +220,7 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     // candidates first; Optimal still needs the exact support predicate.
     options.interval_certificate=true;
     if(boundary_search)options.boundary_search_gap=true;
+    if(width){options.boundary_search_gap=true;options.boundary_search_width=gap;options.max_gap=1e-6*gap;}
     OursRun run;
     auto began=Clock::now();
     run.result=tpp::tpp_convex_solve_cycle_double(p,options);
@@ -220,7 +272,7 @@ void print(const OursRun &run) {
 
 int run(int argc,char **argv) {
     try {
-        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|uncertified|tolerant|oracle|solo [ANCHOR]]");
+        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|uncertified|tolerant|oracle|solo|solo-tolerant|solo-width [ANCHOR]]");
         const std::string config=argc>=5?argv[4]:"exact";
         // ANCHOR may list several rules, separated by commas: each repetition
         // runs all of them and Gurobi in a rotating order, one line per rule.
@@ -231,8 +283,9 @@ int run(int argc,char **argv) {
             anchor_names.push_back(list.substr(start));
         }
         std::vector<Anchor> anchors;for(const auto &n:anchor_names)anchors.push_back(anchor_rule(n));
-        const bool with_gurobi=config!="solo";
-        if(config!="exact"&&config!="uncertified"&&config!="tolerant"&&config!="oracle"&&config!="solo")throw std::invalid_argument("unknown configuration "+config);
+        const bool with_gurobi=config!="solo"&&config!="solo-tolerant"&&config!="solo-width";
+        const bool tolerant=config=="tolerant"||config=="solo-tolerant";
+        if(config!="exact"&&config!="uncertified"&&config!="tolerant"&&config!="oracle"&&config!="solo"&&config!="solo-tolerant"&&config!="solo-width")throw std::invalid_argument("unknown configuration "+config);
         const int repeats=std::stoi(argv[2]);if(repeats<1)throw std::invalid_argument("Positive repetition count required");
         const double seconds=std::stod(argv[3]);
         // The instances are read first and the parsed JSON released: its tree
@@ -275,14 +328,14 @@ int run(int argc,char **argv) {
                 std::vector<OursRun> mine(anchors.size());GurobiRun socp;
                 for(size_t turn=0;turn<solvers;++turn) {
                     const size_t which=(turn+size_t(repeat))%solvers;
-                    if(which<anchors.size())mine[which]=ours(p,seconds,gap,config=="tolerant",anchors[which]);
+                    if(which<anchors.size())mine[which]=ours(p,seconds,gap,tolerant,anchors[which],config=="solo-width");
                     else socp=gurobi(p,env,seconds);
                 }
                 const CertifiedRun proof=config=="exact"?certify(p,socp.points):CertifiedRun{};
                 if(!with_gurobi) {
                     for(size_t a=0;a<anchors.size();++a) {
                         std::cout<<"{\"name\":\""<<name<<"\",\"k\":"<<p.size()<<",\"vertices\":"<<vertices<<",\"largest\":"<<largest
-                            <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":0";
+                            <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap;
                         print(mine[a]);
                         std::cout<<"}"<<std::endl;
                     }
@@ -294,6 +347,10 @@ int run(int argc,char **argv) {
                     print(mine[a]);
                     std::cout<<",\"gurobi\":{\"status\":"<<socp.status<<",\"objective\":";json(std::cout,socp.objective);
                     std::cout<<",\"build\":"<<socp.build<<",\"optimize\":"<<socp.optimize<<",\"total\":"<<socp.total;
+                    if(!socp.points.empty()) {
+                        const auto f=feasibility(p,socp.points);
+                        std::cout<<",\"outside\":"<<f.outside<<",\"max_outside_distance\":"<<f.max_distance;
+                    }
                     if(proof.ran) {
                         std::cout<<",\"certified\":{\"status\":"<<int(proof.result.status)<<",\"seconds\":"<<proof.seconds
                             <<",\"mean\":"<<proof.mean<<",\"calls\":"<<proof.calls<<",\"rebuilds\":"<<proof.result.rebuilds<<",\"upper\":";

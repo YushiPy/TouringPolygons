@@ -1390,6 +1390,19 @@ the height bound above. Those extra probes also broke the paper's bound of
 at the request of the paper's coauthor. The exact search is again: at most
 `kClosedFormRun` closed-form probes, then a midpoint and a simplest rational.
 
+**Real input with a tolerance (2026-12-08).** `boundary_search_width = eps`
+(with `boundary_search_gap`) runs paper 1's Algorithm 3.1 with a tolerance, as
+Corollary cor:cost bounds it, for the experiment of its Section 4.4. The
+binary64 boundary search ends each piece of an edge from `a` to `b` once
+`(r - l)|b - a| <= eps/2`, probes only closed forms and midpoints, and takes
+`max_gap` as the tour optimality test (the caller sets it at rounding level).
+When no candidate passes, it returns the shortest anchored cycle found with
+status `ToleranceReached`: unproved, without a lower bound and without the
+exact path. This differs from the tolerant mode (`boundary_search_gap` alone),
+which stops as soon as the proved gap of a candidate is within `max_gap` and
+otherwise falls back to the exact path. `tpp-convex-cycle-sequences` exposes it
+as the configuration `solo-width`.
+
 Feasibility plus the complete cyclic support certificate proves global
 optimality, as detailed in [the certificate proof](convex-cycle-certificate.md).
 The result stores rational coordinates and squared link lengths. Length itself

@@ -310,6 +310,48 @@ def step_components_large(context: Context) -> dict:
 		anchor=COMPONENT_LARGE_RULES, seconds=COMPONENT_LARGE_SECONDS)
 
 
+# The ten corpus cycles that the configuration without the closed-form steps
+# did not solve within 60 s (run dantzig-9979613): Ernesto's note of 08/12 asks
+# for them without a time limit. Each ends in Step 3 (rational bisection); on
+# the Mac the first took 77 s. The cap only guards against a hang.
+NOCLOSED_UNSOLVED = ("bangkok_n010_seed1279-k8", "berlin_n010_seed1797-k4", "chicago_n005_seed9203-k4",
+	"kuala_lumpur_n010_seed4184-k8", "melbourne_n010_seed3556-k4", "melbourne_n010_seed3556-k8",
+	"mumbai_n015_seed1126-k4", "osaka_n005_seed1680-k4", "osaka_n010_seed5583-k8", "tokyo_n010_seed5766-k8")
+NOCLOSED_SECONDS = 4 * 3600.0
+
+
+def step_components_noclosed(context: Context) -> dict:
+	"""4.2 continued: the ten cycles above without the closed-form steps and
+	without a practical time limit (ours alone)."""
+	corpus = cycle_instances(context.cases(), context.smoke, context.args.limit)
+	names = set(NOCLOSED_UNSOLVED)
+	instances = corpus[:2] if context.smoke else [item for item in corpus if item["name"] in names]
+	if not context.smoke and len(instances) != len(names):
+		raise SystemExit(f"components-noclosed: found {len(instances)} of {len(names)} cycles")
+	return step_cycles(context, "components-noclosed", "solo", instances=instances,
+		anchor="eligible-noclosed", seconds=NOCLOSED_SECONDS)
+
+
+# Section 4.4 of 08/12 (Ernesto's note): does the time approach the bound of
+# Corollary cor:cost when the cuts and the closed-form steps are off? The
+# rings of the second set with m <= 4096 (k = 4 to 64, three seeds, both
+# families), Algorithm 3.1 with a tolerance eps > 0 as in the corollary
+# (config solo-width: eps is the tolerant gap, 1e-6 times the perimeter through
+# the vertex means, as the width of the bisection; no early stop on the proved
+# gap, no rational fallback), ours alone, without and with the two components. m = 32768 is left out: without the cuts it would take
+# hours per call (m = 4096 took up to 238 s with the closed-form steps).
+BOUND_RULES = "eligible-nocuts-noclosed,eligible"
+BOUND_MS = (64, 512, 4096)
+BOUND_SECONDS = 3600.0
+
+
+def step_bound_grid(context: Context) -> dict:
+	instances = (ring_instances("large", (4, 8), (64,), 1) if context.smoke
+		else ring_instances("large", LARGE_KS["disjoint"], BOUND_MS, LARGE_SEEDS))
+	return step_cycles(context, "bound-grid", "solo-width", instances=instances,
+		anchor=BOUND_RULES, seconds=BOUND_SECONDS)
+
+
 def step_arithmetic(context: Context) -> dict:
 	"""4.2: binary64 first against the whole method in rational arithmetic,
 	on the corpus and the rings with m <= 512 (small and medium)."""
@@ -402,7 +444,8 @@ def summarize_rules(out: Path, step: str) -> dict | None:
 # --------------------------------------------------------------------------- summary
 
 STATUS = {0: "InvalidInput", 1: "UnsupportedIntersection", 2: "Optimal", 3: "FloatingPointLimit", 4: "OracleFailure",
-	5: "CertifiedBound", 6: "Interrupted", 7: "ProposalLimit", 8: "GapClosed"}
+	5: "CertifiedBound", 6: "Interrupted", 7: "ProposalLimit", 8: "GapClosed",
+	9: "ToleranceReached"}
 
 
 def summarize_cycles(rows: list[dict]) -> dict:
@@ -467,6 +510,10 @@ def summarize_cycles(rows: list[dict]) -> dict:
 			"gurobi_below_L": {"calls": len(below), "of": with_exact, "share": len(below) / with_exact if with_exact else None,
 				"max_relative": max(below) if below else 0.0},
 			"gurobi_relative_error": {"median": paper1.median(errors), "max": max(errors) if errors else None},
+			# Gurobi's visit points tested exactly against their polygons (08/12):
+			# calls with a point outside, and the largest distance of such a point
+			# to its polygon over our length (the exact optimum in the exact mode).
+			"gurobi_outside": outside_summary(calls),
 			"anchored_tpps": {"median": paper1.median(row["ours"]["anchored"] for row in first),
 				"max": max((row["ours"]["anchored"] for row in first), default=None),
 				"total": sum(row["ours"]["anchored"] for row in first)},
@@ -484,6 +531,18 @@ def summarize_cycles(rows: list[dict]) -> dict:
 		}
 		out[str(key)] = entry
 	return out
+
+
+def outside_summary(calls: list) -> dict | None:
+	tested = [row for row in calls if "outside" in row["gurobi"]]
+	if not tested:
+		return None
+	relative = [row["gurobi"]["max_outside_distance"] / abs(row["ours"]["upper"]) for row in tested
+		if row["gurobi"]["outside"] and row["ours"].get("upper")]
+	return {"calls": len(tested), "outside": sum(1 for row in tested if row["gurobi"]["outside"]),
+		"share": sum(1 for row in tested if row["gurobi"]["outside"]) / len(tested),
+		"max_relative_distance": max(relative) if relative else 0.0,
+		"median_relative_distance": paper1.median(relative) if relative else None}
 
 
 def certified_summary(instances: list, ours: list) -> dict | None:
@@ -533,7 +592,8 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 		writer = csv.writer(file, lineterminator="\n")
 		writer.writerow(["name", "k", "n", "step", "ours_ms", "gurobi_ms", "gurobi_build_ms", "gurobi_optimize_ms",
 			"gurobi_status", "gurobi_minus_L_rel", "anchored", "probes", "rational_anchor_recoveries",
-			"certified_status", "certify_ms"])
+			"certified_status", "certify_ms", "ours_upper", "ours_exact_upper", "gurobi_outside",
+			"gurobi_outside_rel"])
 		for name in sorted(by):
 			reps = by[name]
 			ours, gurobi = reps[0]["ours"], reps[0]["gurobi"]
@@ -546,7 +606,14 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 				*(paper1.number(paper1.milliseconds(paper1.gurobi_part(reps, part)), 4) for part in ("build", "optimize")),
 				gurobi["status"], gap, ours["anchored"], ours["probes"], ours["rational_anchor_recoveries"],
 				gurobi["certified"]["status"] if gurobi.get("certified") else "",
-				f"{paper1.median(row['gurobi']['certified']['mean'] for row in reps) * 1e3:.4g}" if gurobi.get("certified") else ""])
+				f"{paper1.median(row['gurobi']['certified']['mean'] for row in reps) * 1e3:.4g}" if gurobi.get("certified") else "",
+				# Our length (binary64 upper bound; the tolerant mode's answer) and the
+				# exact optimum when known; Gurobi's points outside their polygons, the
+				# largest count and relative distance over the repetitions.
+				paper1.number(ours.get("upper"), 17), paper1.number(ours.get("exact_upper") if ours.get("exact") else None, 17),
+				max((row["gurobi"].get("outside", 0) for row in reps), default="") if "outside" in gurobi else "",
+				f"{max(row['gurobi']['max_outside_distance'] for row in reps) / abs(ours['upper']):.3g}"
+				if "outside" in gurobi and ours.get("upper") else ""])
 	return len(by)
 
 
@@ -622,7 +689,7 @@ def write_summary(context: Context) -> dict:
 
 def write_section4(context: Context, summary: dict) -> None:
 	"""The Section 4 steps, when they ran: per-instance CSVs and their summaries."""
-	for step in ("components", "components-large", "arithmetic"):
+	for step in ("components", "components-large", "components-noclosed", "arithmetic", "bound-grid"):
 		if (context.out / step / "results").exists():
 			write_rules_per_instance(context.out, step, context.out / f"{step}-per-instance.csv")
 			summary[step.replace("-", "_")] = summarize_rules(context.out, step)
