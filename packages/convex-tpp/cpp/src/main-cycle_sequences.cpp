@@ -13,6 +13,10 @@
 // "-nocuts" (no subgradient cuts: every piece is searched), "-noclosed" (no
 // closed-form steps: bisection alone) and "-rational" (the whole method in
 // rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
+// The construction of the anchored TPPs (note of 09/12), a suffix after the
+// others: "-eager" (every cone first, Dror et al.'s order), "-tanjiang" (Tan
+// and Jiang's scans on every TPP) or "-tjint" (ours on pairwise disjoint
+// polygons and Tan and Jiang's on the others); without one, ours.
 // CONFIG "solo" is "exact" without Gurobi and its certification;
 // "solo-tolerant" is "tolerant" without Gurobi; "solo-width" is Algorithm
 // 3.1 with the tolerance eps of Corollary cor:cost, without Gurobi (Section
@@ -22,6 +26,15 @@
 // without a passing tour it returns the shortest anchored cycle unproved;
 // "uncertified" is "exact" without the certification of Gurobi's points
 // (Section 4.4, where only the two solvers' times are compared).
+// "scaled" is "uncertified" on the instance multiplied by the power of two
+// 2^-p, with p the smallest integer such that every |coordinate| <= 2^p, so
+// that every coordinate lies in [-1, 1] and the scaling is exact in binary64
+// (note of 09/12 on Section 4.4: are Gurobi's absolute tolerances the reason
+// why "below" and "outside" are 0% on the rings?). Its lines carry "scale".
+// Every exact run of ours also reports, untimed, how degenerate its optimal
+// tour is: "vertex_contacts", the visit points equal to a vertex of their
+// polygon, and "coincident_contacts", the visit points equal to another
+// visit point of the tour (exact comparisons).
 // "vertices" and "vertices-nopass" are older names of "eligible".
 // CONFIG: exact (default; gap zero, as in paper 1); tolerant (Algorithm 4.1
 // with a gap of 1e-6 times the perimeter of the cycle through the polygons'
@@ -176,9 +189,14 @@ CertifiedRun certify(const Polygons &p,const std::vector<Vector2> &points) {
 }
 
 struct OursRun{tpp::ConvexCycleDoubleResult result;std::optional<tpp::ConvexCycleResult> rational;double seconds=0,mean=0;size_t calls=0;};
-struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;};
+struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;
+    tpp::ConvexHybridConstruction construction=tpp::ConvexHybridConstruction::Lazy;};
 Anchor anchor_rule(const std::string &name) {
     Anchor a;std::string base=name;
+    for(auto [suffix,construction]:{std::pair{std::string("-eager"),tpp::ConvexHybridConstruction::Eager},
+            std::pair{std::string("-tanjiang"),tpp::ConvexHybridConstruction::TanJiang},
+            std::pair{std::string("-tjint"),tpp::ConvexHybridConstruction::TanJiangIntersecting}})
+        if(base.ends_with(suffix)){a.construction=construction;base.resize(base.size()-suffix.size());break;}
     for(bool more=true;more;) {
         more=false;
         for(auto [suffix,flag]:{std::pair{std::string("-nocuts"),&a.cuts},std::pair{std::string("-noclosed"),&a.closed}})
@@ -198,6 +216,7 @@ OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.refine_contacts=false;options.max_seconds=seconds;
     options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
+    options.tpp_construction=anchor.construction;
     OursRun run;
     auto began=Clock::now();
     run.rational=tpp::tpp_convex_solve_cycle(p,options);
@@ -214,6 +233,7 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     if(anchor.rational)return ours_rational(p,seconds,anchor);
     tpp::ConvexCycleDoubleOptions options;
     options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
+    options.tpp_construction=anchor.construction;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.refine_contacts=false;options.max_gap=gap;options.float_polish=false;options.max_seconds=seconds;
     // Rigorous binary64 intervals decide membership and bounds of binary64
@@ -233,11 +253,23 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     return run;
 }
 
+// The degeneracy of an exact optimal tour (note of 09/12): visit points at a
+// vertex of their polygon and visit points shared with another polygon.
+void print_degeneracy(const Polygons &p,const tpp::ConvexRationalPolygon &contacts) {
+    if(contacts.size()!=p.size())return;
+    using R=tpp::ConvexRational;
+    size_t at_vertex=0,coincident=0;
+    for(size_t i=0;i<p.size();++i) {
+        for(const auto &v:p[i])if(contacts[i].x==R(v.x)&&contacts[i].y==R(v.y)){++at_vertex;break;}
+        for(size_t j=0;j<p.size();++j)if(j!=i&&contacts[i].x==contacts[j].x&&contacts[i].y==contacts[j].y){++coincident;break;}
+    }
+    std::cout<<",\"vertex_contacts\":"<<at_vertex<<",\"coincident_contacts\":"<<coincident;
+}
 void print_pieces(const auto &r) {
     std::cout<<",\"pieces\":"<<r.pieces<<",\"pieces_cut\":"<<r.pieces_cut<<",\"piece_ends\":"<<r.piece_ends
         <<",\"piece_ends_evaluated\":"<<r.piece_ends_evaluated<<",\"pieces_searched\":"<<r.pieces_searched;
 }
-void print(const OursRun &run) {
+void print(const OursRun &run,const Polygons &p) {
     if(run.rational) {
         const auto &r=*run.rational;
         std::cout<<",\"ours\":{\"seconds\":"<<run.seconds<<",\"mean\":"<<run.mean<<",\"calls\":"<<run.calls
@@ -247,6 +279,7 @@ void print(const OursRun &run) {
         std::cout<<",\"anchor\":"<<r.anchor_polygon<<",\"anchored\":"<<r.anchored_solves<<",\"probes\":"<<r.bisection_probes
             <<",\"closed_form\":"<<r.closed_form_steps<<",\"certificate_checks\":"<<r.certificate_checks;
         print_pieces(r);
+        if(r.status==tpp::ConvexCycleStatus::Optimal)print_degeneracy(p,r.contacts);
         std::cout<<",\"construction\":"<<r.timings.construction_seconds<<",\"certification\":"<<r.timings.certification_seconds<<"}";
         return;
     }
@@ -266,13 +299,14 @@ void print(const OursRun &run) {
         <<",\"construction\":"<<r.timings.construction_seconds<<",\"certification\":"<<r.timings.certification_seconds
         <<",\"recovery\":"<<r.timings.rational_recovery_seconds;
     print_pieces(r);
+    if(!r.exact_contacts.empty())print_degeneracy(p,r.exact_contacts);
     std::cout<<"}";
 }
 }
 
 int run(int argc,char **argv) {
     try {
-        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|uncertified|tolerant|oracle|solo|solo-tolerant|solo-width [ANCHOR]]");
+        if(argc<4||argc>6)throw std::invalid_argument("usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [exact|uncertified|scaled|tolerant|oracle|solo|solo-tolerant|solo-width [ANCHOR]]");
         const std::string config=argc>=5?argv[4]:"exact";
         // ANCHOR may list several rules, separated by commas: each repetition
         // runs all of them and Gurobi in a rotating order, one line per rule.
@@ -285,12 +319,12 @@ int run(int argc,char **argv) {
         std::vector<Anchor> anchors;for(const auto &n:anchor_names)anchors.push_back(anchor_rule(n));
         const bool with_gurobi=config!="solo"&&config!="solo-tolerant"&&config!="solo-width";
         const bool tolerant=config=="tolerant"||config=="solo-tolerant";
-        if(config!="exact"&&config!="uncertified"&&config!="tolerant"&&config!="oracle"&&config!="solo"&&config!="solo-tolerant"&&config!="solo-width")throw std::invalid_argument("unknown configuration "+config);
+        if(config!="exact"&&config!="uncertified"&&config!="scaled"&&config!="tolerant"&&config!="oracle"&&config!="solo"&&config!="solo-tolerant"&&config!="solo-width")throw std::invalid_argument("unknown configuration "+config);
         const int repeats=std::stoi(argv[2]);if(repeats<1)throw std::invalid_argument("Positive repetition count required");
         const double seconds=std::stod(argv[3]);
         // The instances are read first and the parsed JSON released: its tree
         // takes several times the memory of the polygons (gigabytes for 2^23 points).
-        std::vector<std::pair<std::string,Polygons>> instances;
+        std::vector<std::pair<std::string,Polygons>> instances;std::vector<int> scales;
         {
             boost::property_tree::ptree input;read_json(argv[1],input);
             for(const auto &[key,item]:input.get_child("instances")) {
@@ -299,6 +333,15 @@ int run(int argc,char **argv) {
                     std::vector<Vector2> region;
                     for(const auto &[key3,point]:polygon){auto it=point.begin();const double x=it++->second.get_value<double>();region.push_back({x,it->second.get_value<double>()});}
                     p.push_back(std::move(region));
+                }
+                if(config=="scaled") {
+                    double largest=0;
+                    for(const auto &region:p)for(auto v:region)largest=std::max({largest,std::abs(v.x),std::abs(v.y)});
+                    // The smallest p with largest <= 2^p: largest = f 2^e, f in [1/2, 1).
+                    int power=0;
+                    if(largest>0){const double f=std::frexp(largest,&power);if(f==0.5)--power;}
+                    for(auto &region:p)for(auto &v:region)v={std::ldexp(v.x,-power),std::ldexp(v.y,-power)};
+                    scales.push_back(power);
                 }
                 instances.emplace_back(item.get<std::string>("name"),std::move(p));
             }
@@ -312,11 +355,13 @@ int run(int argc,char **argv) {
             const auto &first=instances.front().second;
             gurobi(Polygons(first.begin(),first.begin()+std::min<size_t>(3,first.size())),env);
         }
-        for(const auto &[name,p]:instances) {
+        for(size_t index=0;index<instances.size();++index) {
+            const auto &[name,p]=instances[index];
+            const std::string scale=scales.empty()?"":",\"scale\":"+std::to_string(-scales[index]);
             size_t vertices=0,largest=0;
             for(const auto &region:p){vertices+=region.size();largest=std::max(largest,region.size());}
             double gap=0;
-            if(config!="exact"&&config!="uncertified"&&config!="solo") {
+            if(config!="exact"&&config!="uncertified"&&config!="scaled"&&config!="solo") {
                 std::vector<Vector2> means;
                 for(const auto &region:p){Vector2 c{0,0};for(auto v:region)c=c+v;means.push_back(c*(1.0/region.size()));}
                 double perimeter=0;
@@ -335,16 +380,16 @@ int run(int argc,char **argv) {
                 if(!with_gurobi) {
                     for(size_t a=0;a<anchors.size();++a) {
                         std::cout<<"{\"name\":\""<<name<<"\",\"k\":"<<p.size()<<",\"vertices\":"<<vertices<<",\"largest\":"<<largest
-                            <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap;
-                        print(mine[a]);
+                            <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap<<scale;
+                        print(mine[a],p);
                         std::cout<<"}"<<std::endl;
                     }
                     continue;
                 }
                 for(size_t a=0;a<anchors.size();++a) {
                     std::cout<<"{\"name\":\""<<name<<"\",\"k\":"<<p.size()<<",\"vertices\":"<<vertices<<",\"largest\":"<<largest
-                        <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap;
-                    print(mine[a]);
+                        <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap<<scale;
+                    print(mine[a],p);
                     std::cout<<",\"gurobi\":{\"status\":"<<socp.status<<",\"objective\":";json(std::cout,socp.objective);
                     std::cout<<",\"build\":"<<socp.build<<",\"optimize\":"<<socp.optimize<<",\"total\":"<<socp.total;
                     if(!socp.points.empty()) {

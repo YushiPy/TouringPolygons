@@ -29,6 +29,14 @@ std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &
 // The same, with the trace's vertex steps (bends at exact points).
 std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
     const std::vector<std::vector<Vector2>> &polygons,std::vector<DirectionalTraceStep> *bends);
+// Also in hybrid.cpp: Step 3 of the flow on intersecting polygons, the complete
+// rational construction (Tan and Jiang's or ours, as chosen).
+ConvexRationalPolygon rational_intersecting_contacts(const ConvexRationalPoint &start,const ConvexRationalPoint &target,
+    const ConvexRationalPolygons &polygons,ConvexHybridConstruction construction);
+inline ConvexRationalPolygon anchored_rational_contacts(const ConvexRationalPoint &start,const ConvexRationalPoint &target,
+        const ConvexRationalPolygons &polygons) {
+    return rational_intersecting_contacts(start,target,polygons,cycle_tpp_construction());
+}
 }
 namespace {
 // Experiments of paper 1 (Section 4.1): the two components of the boundary
@@ -47,12 +55,17 @@ thread_local SearchInstrument search_instrument;
 // one): only the outermost call resets the switches and the counters.
 thread_local int instrument_depth=0;
 struct InstrumentScope {
+    // The construction of the anchored TPPs (note of 09/12) is set for the
+    // outermost solve on this thread and restored after it.
+    ConvexHybridConstruction previous=ConvexHybridConstruction::Lazy;bool owner=false;
     template<class Options> explicit InstrumentScope(const Options &options) {
         if(instrument_depth++>0)return;
+        owner=true;previous=detail::cycle_tpp_construction();
+        detail::cycle_tpp_construction()=options.tpp_construction;
         search_instrument=SearchInstrument{};
         search_instrument.cuts=options.subgradient_cuts;search_instrument.closed_form=options.closed_form_steps;
     }
-    ~InstrumentScope(){--instrument_depth;}
+    ~InstrumentScope(){--instrument_depth;if(owner)detail::cycle_tpp_construction()=previous;}
     InstrumentScope(const InstrumentScope &)=delete;
     template<class Result> Result finish(Result result) const {
         const auto &i=search_instrument;
@@ -1451,7 +1464,7 @@ ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const Conve
         for(size_t r=first;r<=last;++r)remaining.push_back(p[(anchor+r)%k]);
         ConvexRationalPolygon q(k,x);
         if(!remaining.empty()) {
-            const auto path=detail::solve_intersecting_map_contacts_exact(x,x,remaining);
+            const auto path=detail::anchored_rational_contacts(x,x,remaining);
             if(path.size()!=remaining.size())throw std::runtime_error("Incomplete intersecting cycle");
             for(size_t r=first;r<=last;++r)q[(anchor+r)%k]=path[r-first];
         }
@@ -1873,7 +1886,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                         ++result.rational_anchor_recoveries;
                         ConvexRationalPolygons regions;
                         for(size_t r=first;r<=last;++r)regions.push_back(normalized[(anchor+r)%k]);
-                        const auto exact_path=detail::solve_intersecting_map_contacts_exact(Point(x.external()),Point(x.external()),regions);
+                        const auto exact_path=detail::anchored_rational_contacts(Point(x.external()),Point(x.external()),regions);
                         std::vector<Vector2> path;for(const auto &v:exact_path)path.push_back(v.external());return path;
                     }
                 }();
@@ -1950,7 +1963,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             ++result.rational_anchor_recoveries;
             ConvexRationalPolygons regions;
             for(size_t r=first;r<=last;++r)regions.push_back(normalized[(anchor+r)%k]);
-            const auto path=detail::solve_intersecting_map_contacts_exact(Point(x.external()),Point(x.external()),regions);
+            const auto path=detail::anchored_rational_contacts(Point(x.external()),Point(x.external()),regions);
             for(size_t r=first;r<=last;++r)exact[(anchor+r)%k]=Kernel::P(path[r-first].external());
             return exact;
         };

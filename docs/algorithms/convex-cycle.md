@@ -1403,6 +1403,23 @@ which stops as soon as the proved gap of a candidate is within `max_gap` and
 otherwise falls back to the exact path. `tpp-convex-cycle-sequences` exposes it
 as the configuration `solo-width`.
 
+**Construction of the anchored TPPs (2026-12-09).** `tpp_construction`
+(`ConvexCycleDoubleOptions` and `ConvexCycleOptions`) chooses how the maps of
+every anchored TPP are built: ours, on demand (`Lazy`, the default), every cone
+first (`Eager`, Dror et al.'s order), Tan and Jiang's scans (`TanJiang`), or
+ours on pairwise disjoint polygons and Tan and Jiang's on the others
+(`TanJiangIntersecting`). It applies to the binary64 construction
+(`double_candidate_chain`) and to the rational recoveries on intersecting
+polygons; the rational anchored TPPs of disjoint polygons are always the cone
+recurrence. The same values select the construction of the TPP flow
+(`ConvexHybridOptions::construction`): its Step 1 has used Tan and Jiang's maps
+on intersecting polygons since 2026-11-18 (the header comment that said
+otherwise was stale), and since 2026-12-09 its Step 3 on intersecting polygons
+is Tan and Jiang's too under `TanJiang` and `TanJiangIntersecting`
+(`solve_intersecting_map_contacts_exact_tan_jiang`, filtered when built).
+`tpp-convex-cycle-sequences` takes the suffixes `-eager`, `-tanjiang` and
+`-tjint` on its anchor rules.
+
 Feasibility plus the complete cyclic support certificate proves global
 optimality, as detailed in [the certificate proof](convex-cycle-certificate.md).
 The result stores rational coordinates and squared link lengths. Length itself

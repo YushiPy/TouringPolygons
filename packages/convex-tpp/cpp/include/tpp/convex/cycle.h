@@ -1,5 +1,6 @@
 #pragma once
 #include "tpp/convex/cycle_certificate.h"
+#include "tpp/convex/hybrid.h"
 #include <limits>
 #include <functional>
 #include <string>
@@ -178,6 +179,11 @@ struct ConvexCycleDoubleOptions {
     // anchored cycle found (Step 4) with status ToleranceReached, unproved and
     // without the exact path. 0 (the default) leaves the search unchanged.
     double boundary_search_width = 0;
+    // The construction of the maps of every anchored TPP (paper 1, note of
+    // 09/12): ours (Lazy, the default), Eager, TanJiang, or ours on pairwise
+    // disjoint polygons and Tan and Jiang's on the others (TanJiangIntersecting),
+    // in binary64 and in the rational recoveries on intersecting polygons.
+    ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
     // Algorithm 4.1, Step 2 (the exact path's binary64 search): before
     // bisecting a piece of an anchor edge, rebuild the anchored cycle at each
     // end exactly, with the anchor pinned there, and give it the exact
@@ -249,6 +255,8 @@ struct ConvexCycleOptions {
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
+    // As in ConvexCycleDoubleOptions (rational anchored TPPs on intersecting polygons).
+    ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
 
     double max_seconds = std::numeric_limits<double>::infinity();
     std::function<bool()> stop_requested;

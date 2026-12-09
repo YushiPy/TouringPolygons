@@ -205,6 +205,15 @@ ConvexRationalPolygon solve_intersecting_map_contacts_exact_filtered(
 ConvexRationalPolygon solve_disjoint_map_contacts_exact_filtered(
     const ConvexRationalPoint &start,const ConvexRationalPoint &target,
     const ConvexRationalPolygons &polygons);
+// Tan and Jiang's construction on the split maps (build_by_scans), exact
+// contacts, for Step 3 of the TPP flow when it is the chosen construction
+// (paper 1, note of 09/12). Filtered decisions when built, as above.
+ConvexRationalPolygon solve_intersecting_map_contacts_exact_tan_jiang(
+    const ConvexRationalPoint &start,const ConvexRationalPoint &target,
+    const ConvexRationalPolygons &polygons);
+ConvexRationalPolygon solve_intersecting_map_contacts_exact_tan_jiang_filtered(
+    const ConvexRationalPoint &start,const ConvexRationalPoint &target,
+    const ConvexRationalPolygons &polygons);
 // With filtered arithmetic built (TPP_HAS_FILTERED_DIRECTIONAL), the two
 // functions above run the filtered constructions unless this is false; the
 // rational ones remain for comparison (tests, measurements).

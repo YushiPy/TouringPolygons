@@ -352,6 +352,51 @@ def step_bound_grid(context: Context) -> dict:
 		anchor=BOUND_RULES, seconds=BOUND_SECONDS)
 
 
+# Ernesto's note of 09/12 on Section 4.4: on the rings, Gurobi's objective
+# never fell below the optimum and no visit point was outside its polygon,
+# whereas on the first set both happened in about half and three quarters of
+# the calls. Hypothesis (1), scale: the first set has coordinates above 1e5 and
+# Gurobi's tolerances are absolute. The corpus cycles multiplied by a power of
+# two into [-1, 1]^2 (exact in binary64; config scaled), ours and Gurobi once.
+# Hypothesis (2), degeneracy, needs no step: every exact run reports
+# vertex_contacts and coincident_contacts of its optimal tour.
+def step_cycles_scaled(context: Context) -> dict:
+	return step_cycles(context, "cycles-scaled", "scaled", repetitions=1)
+
+
+# Neither hypothesis explained the difference on the Mac (09/12): scaled, the
+# corpus still had about half below and three quarters outside, and the rings
+# have most visit points at vertices too. What did change it: few vertices per
+# polygon and a tour that turns sharply. Rings with m in {4, 8, 16, 64, 512},
+# in ring order and with the polygons shuffled (a random cyclic order, as in
+# the corpus); ours and Gurobi once (config uncertified).
+FACTOR_MS = (4, 8, 16, 64, 512)
+
+
+def step_cycles_factors(context: Context) -> dict:
+	rings = ring_instances("factors", (4, 8) if context.smoke else LARGE_KS["disjoint"], (8, 64) if context.smoke else FACTOR_MS,
+		1 if context.smoke else LARGE_SEEDS)
+	shuffled = []
+	for item in rings:
+		polygons = item["polygons"][:]
+		random.Random(item["name"]).shuffle(polygons)
+		shuffled.append({**item, "name": "shuffled-" + item["name"], "polygons": polygons})
+	return step_cycles(context, "cycles-factors", "uncertified", instances=rings + shuffled, repetitions=1)
+
+
+# Ernesto's note of 09/12 on the construction of the TPP: the method for the
+# CTPP with each construction of the maps of its anchored TPPs (binary64 and
+# the rational recoveries on intersecting polygons): ours, every cone first
+# (Dror et al.), Tan and Jiang's, and ours on disjoint polygons with Tan and
+# Jiang's on the others. The corpus and the rings with m <= 4096, ours alone.
+CONSTRUCTION_RULES = "eligible,eligible-eager,eligible-tanjiang,eligible-tjint"
+
+
+def step_cycles_constructions(context: Context) -> dict:
+	return step_cycles(context, "cycles-constructions", "solo", instances=section4_instances(context, (64, 512, 4096)),
+		anchor=CONSTRUCTION_RULES, seconds=COMPONENT_LARGE_SECONDS)
+
+
 def step_arithmetic(context: Context) -> dict:
 	"""4.2: binary64 first against the whole method in rational arithmetic,
 	on the corpus and the rings with m <= 512 (small and medium)."""
@@ -593,7 +638,7 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 		writer.writerow(["name", "k", "n", "step", "ours_ms", "gurobi_ms", "gurobi_build_ms", "gurobi_optimize_ms",
 			"gurobi_status", "gurobi_minus_L_rel", "anchored", "probes", "rational_anchor_recoveries",
 			"certified_status", "certify_ms", "ours_upper", "ours_exact_upper", "gurobi_outside",
-			"gurobi_outside_rel"])
+			"gurobi_outside_rel", "vertex_contacts", "coincident_contacts", "scale"])
 		for name in sorted(by):
 			reps = by[name]
 			ours, gurobi = reps[0]["ours"], reps[0]["gurobi"]
@@ -613,7 +658,8 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 				paper1.number(ours.get("upper"), 17), paper1.number(ours.get("exact_upper") if ours.get("exact") else None, 17),
 				max((row["gurobi"].get("outside", 0) for row in reps), default="") if "outside" in gurobi else "",
 				f"{max(row['gurobi']['max_outside_distance'] for row in reps) / abs(ours['upper']):.3g}"
-				if "outside" in gurobi and ours.get("upper") else ""])
+				if "outside" in gurobi and ours.get("upper") else "",
+				ours.get("vertex_contacts", ""), ours.get("coincident_contacts", ""), reps[0].get("scale", "")])
 	return len(by)
 
 
@@ -689,7 +735,7 @@ def write_summary(context: Context) -> dict:
 
 def write_section4(context: Context, summary: dict) -> None:
 	"""The Section 4 steps, when they ran: per-instance CSVs and their summaries."""
-	for step in ("components", "components-large", "components-noclosed", "arithmetic", "bound-grid"):
+	for step in ("components", "components-large", "components-noclosed", "arithmetic", "bound-grid", "cycles-constructions"):
 		if (context.out / step / "results").exists():
 			write_rules_per_instance(context.out, step, context.out / f"{step}-per-instance.csv")
 			summary[step.replace("-", "_")] = summarize_rules(context.out, step)

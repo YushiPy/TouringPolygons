@@ -25,11 +25,16 @@ enum class ConvexFallbackReason {
     LowerDimensionalRegion
 };
 
-// The binary64 construction that proposes the path at Step 1 of the flow:
-// cones on demand (the default), every cone first, or every cone first by Tan
-// and Jiang's scans (pairwise disjoint polygons; others use the default).
-// The replay, the certificate and the recoveries do not change.
-enum class ConvexHybridConstruction { Lazy, Eager, TanJiang };
+// The construction of the maps in the flow: cones on demand (Lazy, ours, the
+// default), every cone first (Eager, Dror et al.'s order), every cone first by
+// Tan and Jiang's scans (TanJiang, on disjoint and on intersecting polygons),
+// or ours on pairwise disjoint polygons and Tan and Jiang's on the others
+// (TanJiangIntersecting). It proposes the path at Step 1 in binary64; on
+// intersecting polygons, the complete rational construction of Step 3 is Tan
+// and Jiang's under TanJiang and TanJiangIntersecting and ours otherwise, and on
+// disjoint polygons it is always the cone recurrence. The replay and the
+// certificate do not change.
+enum class ConvexHybridConstruction { Lazy, Eager, TanJiang, TanJiangIntersecting };
 
 struct ConvexHybridOptions {
     ConvexHybridMode mode = ConvexHybridMode::SafeCertified;
@@ -187,5 +192,12 @@ std::vector<Vector2> reconstruct_convex_polyline(
     bool remove_redundant_collinear = true);
 
 const char *to_string(ConvexFallbackReason reason);
+
+namespace detail {
+// The construction of the anchored TPPs of the cycle solvers on this thread
+// (paper 1, note of 09/12). The cycle solvers set it from their options for
+// the duration of a solve; Lazy, the default, is ours.
+ConvexHybridConstruction &cycle_tpp_construction();
+}
 
 }

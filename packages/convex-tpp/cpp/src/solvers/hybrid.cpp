@@ -24,6 +24,33 @@
 #include <unordered_map>
 
 namespace tpp {
+namespace detail {
+ConvexHybridConstruction &cycle_tpp_construction() {
+    thread_local ConvexHybridConstruction construction=ConvexHybridConstruction::Lazy;
+    return construction;
+}
+namespace {
+bool tan_jiang_on(bool disjoint,ConvexHybridConstruction construction) {
+    return construction==ConvexHybridConstruction::TanJiang||
+        (!disjoint&&construction==ConvexHybridConstruction::TanJiangIntersecting);
+}
+}
+// Step 1 of the flow: the binary64 trace by the chosen construction.
+std::vector<DirectionalTraceStep> binary64_trace(const Vector2 &start,const Vector2 &target,
+        const std::vector<std::vector<Vector2>> &polygons,bool disjoint,ConvexHybridConstruction construction) {
+    const auto preload=construction==ConvexHybridConstruction::Eager?PreloadPolicy::Eager:PreloadPolicy::Lazy;
+    if(disjoint)return tan_jiang_on(true,construction)?solve_tan_jiang_trace_unchecked(start,target,polygons):
+        solve_binary_search_disjoint_trace_unchecked(start,target,polygons,preload);
+    return tan_jiang_on(false,construction)?solve_intersecting_map_trace_tan_jiang_unchecked_double(start,target,polygons):
+        solve_intersecting_map_trace_unchecked_double(start,target,polygons,preload);
+}
+// Step 3 on intersecting polygons: the complete rational construction.
+ConvexRationalPolygon rational_intersecting_contacts(const ConvexRationalPoint &start,const ConvexRationalPoint &target,
+        const ConvexRationalPolygons &polygons,ConvexHybridConstruction construction) {
+    return tan_jiang_on(false,construction)?solve_intersecting_map_contacts_exact_tan_jiang(start,target,polygons):
+        solve_intersecting_map_contacts_exact(start,target,polygons);
+}
+}
 namespace {
 std::mutex aggregate_mutex;
 ConvexHybridAggregate aggregate;
@@ -1439,14 +1466,7 @@ static ConvexHybridResult solve_hybrid_impl(const Vector2 &start,const Vector2 &
     std::optional<Clock::time_point> replay_began;
     try {
         const auto solve_began=Clock::now();
-        const auto preload=options.construction==ConvexHybridConstruction::Eager?PreloadPolicy::Eager:PreloadPolicy::Lazy;
-        if(result.stats.disjoint)
-            trace=options.construction==ConvexHybridConstruction::TanJiang?
-                detail::solve_tan_jiang_trace_unchecked(start,target,input):
-                detail::solve_binary_search_disjoint_trace_unchecked(start,target,input,preload);
-        else trace=options.construction==ConvexHybridConstruction::TanJiang?
-                detail::solve_intersecting_map_trace_tan_jiang_unchecked_double(start,target,input):
-                detail::solve_intersecting_map_trace_unchecked_double(start,target,input,preload);
+        trace=detail::binary64_trace(start,target,input,result.stats.disjoint,options.construction);
         result.stats.double_solver_seconds=elapsed(solve_began);
 #ifdef TPP_HAS_INTERVAL_PRIMAL_DUAL
         if(interval_bounds_enabled(options)) {
@@ -1621,7 +1641,7 @@ static ConvexHybridResult solve_hybrid_impl(const Vector2 &start,const Vector2 &
             rational_contacts=detail::solve_disjoint_map_contacts_exact(Point(start),Point(target),rational_input);
             result.stats.rational_disjoint_directional_recovery=true;
         }
-    } else rational_contacts=detail::solve_intersecting_map_contacts_exact(Point(start),Point(target),rational_input);
+    } else rational_contacts=detail::rational_intersecting_contacts(Point(start),Point(target),rational_input,options.construction);
     result.stats.rational_fallback_seconds=elapsed(fallback_began);
     ConvexHybridResult rational_bounds;
     set_verified_bounds(rational_bounds,start,target,polygons,rational_contacts);
@@ -1692,9 +1712,8 @@ bool verified_rational_contact_bounds(const Vector2 &start,const Vector2 &target
 // path at a polygon vertex or at a crossing of two edges, both exact points.
 std::vector<Vector2> double_candidate_chain(const Vector2 &start,const Vector2 &target,
         const std::vector<std::vector<Vector2>> &polygons,std::vector<DirectionalTraceStep> *vertex_steps) {
-    const auto trace=pairwise_disjoint_unchecked_double(polygons)
-        ?solve_binary_search_disjoint_trace_unchecked(start,target,polygons)
-        :solve_intersecting_map_trace_unchecked_double(start,target,polygons);
+    const auto trace=binary64_trace(start,target,polygons,pairwise_disjoint_unchecked_double(polygons),
+        cycle_tpp_construction());
     std::vector<std::vector<ConvexArithmeticPoint<double>>> arithmetic;
     arithmetic.reserve(polygons.size());
     for(const auto &polygon:polygons) {

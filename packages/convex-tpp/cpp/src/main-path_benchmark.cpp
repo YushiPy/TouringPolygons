@@ -29,10 +29,12 @@
 //   rational      the complete rational construction alone, as Step 3 of the
 //                 flow rebuilds the path (Dror et al.'s recursion for disjoint
 //                 polygons, the exact maps otherwise), without the certificate;
-//   certified_eager, certified_tan_jiang
+//   certified_eager, certified_tan_jiang, certified_tjint
 //                 the certified flow (gap zero) with the eager or Tan and
-//                 Jiang's construction proposing the path at Step 1: closed_by
-//                 says whether that proposal passed after the exact replay;
+//                 Jiang's construction, or ours on disjoint and Tan and Jiang's
+//                 on intersecting polygons (ConvexHybridConstruction): closed_by
+//                 says whether the proposal of Step 1 passed after the exact
+//                 replay;
 //   targets       many targets on the same maps (disjoint polygons): with
 //                 "targets": [[x, y], ...] and "target_counts": [r, ...] in the
 //                 instance, the lazy, eager and Tan and Jiang constructions
@@ -290,7 +292,7 @@ int main(int argc,char **argv) {
             if(runs.empty())runs={"certified","tolerant","lazy","eager","gurobi"};
             for(const auto &run:runs)
                 if(run!="certified"&&run!="tolerant"&&run!="lazy"&&run!="eager"&&run!="tan_jiang"&&run!="gurobi"&&
-                   run!="rational"&&run!="binary64"&&run!="certified_eager"&&run!="certified_tan_jiang"&&run!="targets"&&
+                   run!="rational"&&run!="binary64"&&run!="certified_eager"&&run!="certified_tan_jiang"&&run!="certified_tjint"&&run!="targets"&&
                    run!="lazy_core"&&run!="eager_core"&&run!="tan_jiang_core"&&run!="input_check")
                     throw std::invalid_argument("unknown run "+run);
             // Warm-up: first touch of the code and of Gurobi's environment.
@@ -304,7 +306,7 @@ int main(int argc,char **argv) {
             if(const auto listed=item.get_child_optional("target_counts"))
                 for(const auto &[key2,v]:*listed)counts.push_back(std::min(targets.size(),size_t(v.get_value<long>())));
             for(int repeat=0;repeat<repeats;++repeat) {
-                OursRun exact,tolerant,exact_eager,exact_tan_jiang;Construction lazy,eager,batch,rational,binary;GurobiRun socp;
+                OursRun exact,tolerant,exact_eager,exact_tan_jiang,exact_tjint;Construction lazy,eager,batch,rational,binary;GurobiRun socp;
                 Construction lazy_core,eager_core,tan_jiang_core,input_check;
                 // Many targets: per count r, the lazy, eager and Tan and Jiang times.
                 std::vector<std::array<Construction,3>> many(counts.size());double many_deviation=0;
@@ -332,6 +334,7 @@ int main(int argc,char **argv) {
                     if(which=="rational")rational=construction([&]{return double(rational_construction(s,t,p,disjoint));});
                     if(which=="certified_eager")exact_eager=certified(s,t,p,0,tpp::ConvexHybridConstruction::Eager);
                     if(which=="certified_tan_jiang")exact_tan_jiang=certified(s,t,p,0,tpp::ConvexHybridConstruction::TanJiang);
+                    if(which=="certified_tjint")exact_tjint=certified(s,t,p,0,tpp::ConvexHybridConstruction::TanJiangIntersecting);
                     if(which=="targets")for(size_t c=0;c<counts.size();++c) {
                         const std::vector<Vector2> first(targets.begin(),targets.begin()+long(counts[c]));
                         std::array<std::vector<double>,3> lengths;
@@ -365,6 +368,7 @@ int main(int argc,char **argv) {
                     if(run=="binary64")print("binary64",binary);
                     if(run=="certified_eager")print("certified_eager",exact_eager);
                     if(run=="certified_tan_jiang")print("certified_tan_jiang",exact_tan_jiang);
+                    if(run=="certified_tjint")print("certified_tjint",exact_tjint);
                     if(run=="targets") {
                         std::cout<<",\"targets\":{\"max_relative_deviation\":"<<many_deviation<<",\"counts\":[";
                         for(size_t c=0;c<counts.size();++c) {

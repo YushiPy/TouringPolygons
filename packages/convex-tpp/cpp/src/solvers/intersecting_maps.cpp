@@ -1227,6 +1227,11 @@ ConvexRationalPolygon solve_disjoint_map_contacts_exact_filtered(const ConvexRat
     FilteredRational::Scope arithmetic_scope;
     return DirectionalMaps(Point(start),Point(target),polygons,PreloadPolicy::Lazy,true).exact_contacts(true);
 }
+ConvexRationalPolygon solve_intersecting_map_contacts_exact_tan_jiang_filtered(const ConvexRationalPoint &start,
+        const ConvexRationalPoint &target,const ConvexRationalPolygons &polygons) {
+    FilteredRational::Scope arithmetic_scope;
+    return tan_jiang_maps(Point(start),Point(target),polygons).exact_contacts();
+}
 #elif defined(TPP_DIRECTIONAL_DOUBLE_VARIANT)
 std::vector<Vector2> solve_intersecting_maps_unchecked_double(const Vector2 &start,const Vector2 &target,
         const std::vector<std::vector<Vector2>> &polygons,PreloadPolicy preload) {
@@ -1268,6 +1273,13 @@ double length_intersecting_maps_tan_jiang(const Vector2 &start,const Vector2 &ta
     return tan_jiang_maps(Point(start),Point(target),polygons).length();
 }
 bool &exact_maps_filtered() {static bool value=true;return value;}
+ConvexRationalPolygon solve_intersecting_map_contacts_exact_tan_jiang(const ConvexRationalPoint &start,
+        const ConvexRationalPoint &target,const ConvexRationalPolygons &polygons) {
+#ifdef TPP_HAS_FILTERED_DIRECTIONAL
+    if(exact_maps_filtered()) return solve_intersecting_map_contacts_exact_tan_jiang_filtered(start,target,polygons);
+#endif
+    return tan_jiang_maps(Point(start),Point(target),polygons).exact_contacts();
+}
 bool &segment_derivative_locator() {static bool value=false;return value;}
 ConvexRationalPolygon solve_intersecting_map_contacts_exact(const ConvexRationalPoint &start,
         const ConvexRationalPoint &target,const ConvexRationalPolygons &polygons) {

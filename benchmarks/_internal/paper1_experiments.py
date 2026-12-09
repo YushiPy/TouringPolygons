@@ -41,6 +41,16 @@ step killed midway resumes case by case where it writes one file per case):
                    drawn around them: the lazy, eager and Tan and Jiang
                    constructions answering r in {1, 10, 100, 1000} targets on
                    one set of maps (added 2026-11-06)
+  paths-anchored   the certified flow with each construction (ours, eager,
+                   Tan and Jiang's, and ours on disjoint with Tan and Jiang's
+                   on intersecting polygons) on TPPs with s = t: k + 1 ring
+                   polygons, s = t on the first (added 2026-12-09)
+  cycles-scaled    the corpus cycles scaled by a power of two into [-1, 1]^2,
+                   ours and Gurobi once (added 2026-12-09)
+  cycles-factors   rings with m in {4, 8, 16, 64, 512}, in ring order and
+                   shuffled, ours and Gurobi once (added 2026-12-09)
+  cycles-constructions  the method for the CTPP with each construction of
+                   its anchored TPPs, corpus and rings m <= 4096 (2026-12-09)
   paths-proposals  the certified flow with the eager and Tan and Jiang
                    constructions proposing at Step 1: the 125 disjoint paths
                    of paths-fine and the 200 intersecting paths of
@@ -436,6 +446,8 @@ STEP_TOOLS = {
 	"cycles-large": [CYCLE_TOOL], "cycles-large-tolerant": [CYCLE_TOOL],
 	"components": [CYCLE_TOOL], "components-large": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
 	"scaling-limit": [CYCLE_TOOL], "components-noclosed": [CYCLE_TOOL], "bound-grid": [CYCLE_TOOL],
+	"cycles-scaled": [CYCLE_TOOL], "cycles-constructions": [CYCLE_TOOL], "cycles-factors": [CYCLE_TOOL],
+	"paths-anchored": ["tpp-convex-path-benchmark"],
 }
 PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational",
 	"paths-targets", "paths-proposals", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
@@ -459,7 +471,12 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# steps again, with the test), the ten cycles without the closed-form steps
 	# and without a time limit, and the rings against the bound of cor:cost.
 	"section4-notes": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
-		"components-noclosed", "bound-grid", "summary"]}
+		"components-noclosed", "bound-grid", "summary"],
+	# Ernesto's two notes of 09/12: the constructions of the TPP in the certified
+	# flow (paths with s != t and s = t) and in the method for the CTPP; and why
+	# Gurobi fails on the first set and not on the rings (scale, degeneracy).
+	"notes-0912": ["build", "check", "paths-proposals", "paths-anchored", "cycles", "cycles-large", "cycles-scaled",
+		"cycles-factors", "cycles-constructions", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -739,13 +756,42 @@ def step_paths_targets(context: Context) -> dict:
 		"scale": FINE_SCALE})
 
 
+PROPOSAL_RUNS = ["certified", "certified_eager", "certified_tan_jiang", "certified_tjint"]
+
+
 def step_paths_proposals(context: Context) -> dict:
-	items = [{**path_instance(family, k, m, seed, FINE_SCALE), "runs": ["certified", "certified_eager", "certified_tan_jiang"]}
+	items = [{**path_instance(family, k, m, seed, FINE_SCALE), "runs": PROPOSAL_RUNS}
 		for family, k, m, seed, _ in fine_path_plan(context.smoke) if family == "disjoint"]
-	items += [{**item, "runs": ["certified", "certified_eager", "certified_tan_jiang"]} for item in path_instances(context.smoke)
+	items += [{**item, "runs": PROPOSAL_RUNS} for item in path_instances(context.smoke)
 		if item["family"] == "intersecting"]
 	tasks = path_shards(context, "paths-proposals", items, 1)
 	return finish_path_step(context, "paths-proposals", tasks, {"instances": len(items)})
+
+
+def anchored_path_instance(family: str, k: int, m: int, seed: int) -> dict:
+	"""A TPP with s = t, as the method for the CTPP solves them (Ernesto's note
+	of 09/12): k + 1 polygons on the ring of the second set (paper1_cycles,
+	same generator and grid), s = t the midpoint of a random edge of the first
+	one (exact in binary64), and the path through the other k in ring order."""
+	import paper1_cycles
+	ring = paper1_cycles.ring_instances("ring", (k + 1,), (m,), seed + 1)
+	ring = [item for item in ring if item["family"] == family][-1]
+	rng = random.Random(f"anchored-{family}-{k}-{m}-{seed}")
+	first = ring["polygons"][0]
+	j = rng.randrange(len(first))
+	a, b = first[j], first[(j + 1) % len(first)]
+	anchor = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+	return {"name": f"anchored-{family}-k{k}-m{m}-s{seed}", "family": family, "k": k, "m": m,
+		"start": anchor, "target": anchor, "polygons": ring["polygons"][1:]}
+
+
+def step_paths_anchored(context: Context) -> dict:
+	"""The certified flow with each construction on TPPs with s = t."""
+	ks, ms, seeds = ((4, 8), (8, 64), 1) if context.smoke else ((4, 8, 16, 32, 64), (8, 64, 512, 4096), 10)
+	items = [{**anchored_path_instance(family, k, m, seed), "runs": PROPOSAL_RUNS}
+		for family in FAMILIES for k in ks for m in ms for seed in range(seeds)]
+	tasks = path_shards(context, "paths-anchored", items, 1)
+	return finish_path_step(context, "paths-anchored", tasks, {"instances": len(items)})
 
 
 SCALING_TIMEOUT = 7200.0  # seconds per instance (all runs and repetitions)
@@ -982,12 +1028,25 @@ def summarize_paths_targets(rows: list[dict]) -> dict:
 
 
 def summarize_paths_proposals(rows: list[dict]) -> dict:
-	"""Step 2 of the flow (exact replay and certificate) after each construction."""
+	"""Step 2 of the flow (exact replay and certificate) after each construction;
+	against ours (certified), per instance (median of the repetitions): the
+	geometric mean of the time ratio, overall and by k, and the instances where
+	the construction was faster."""
 	out = {}
 	for family in ("disjoint", "intersecting"):
-		group = [row for row in rows if row["name"].startswith(family)]
+		group = [row for row in rows if row["name"].removeprefix("anchored-").startswith(family)]
 		entry = {"instances": len(group)}
-		for run in ("certified", "certified_eager", "certified_tan_jiang"):
+		by_name: dict = {}
+		for row in group:
+			by_name.setdefault(row["name"], []).append(row)
+		for run in PROPOSAL_RUNS[1:]:
+			pairs = [(reps[0]["k"], median(r[run]["mean"] for r in reps) / median(r["certified"]["mean"] for r in reps))
+				for reps in by_name.values() if run in reps[0] and "certified" in reps[0]]
+			if pairs:
+				entry[f"{run}_over_ours"] = {"geomean": geometric_mean(ratio for _, ratio in pairs),
+					"faster": sum(1 for _, ratio in pairs if ratio < 1), "of": len(pairs),
+					"by_k": {k: geometric_mean(ratio for kk, ratio in pairs if kk == k) for k in sorted({kk for kk, _ in pairs})}}
+		for run in PROPOSAL_RUNS:
 			present = [row for row in group if run in row]
 			if not present:
 				continue
@@ -1141,7 +1200,8 @@ def summarize(context: Context) -> dict:
 				for (k, m), group in sorted(groups.items())]
 	for step, key, function in (("paths-rational", "paths_rational", summarize_paths_rational),
 			("paths-targets", "paths_targets", summarize_paths_targets),
-			("paths-proposals", "paths_proposals", summarize_paths_proposals)):
+			("paths-proposals", "paths_proposals", summarize_paths_proposals),
+			("paths-anchored", "paths_anchored", summarize_paths_proposals)):
 		rows = jsonl(sorted((out / step).glob("shard-*.jsonl")))
 		if rows:
 			summary[key] = function(rows)
@@ -1153,6 +1213,10 @@ def summarize(context: Context) -> dict:
 	if rows:
 		import paper1_cycles
 		summary["cycles_tolerant"] = paper1_cycles.summarize_cycles(rows)
+	rows = jsonl(sorted((out / "cycles-scaled" / "results").glob("*.jsonl")))
+	if rows:
+		import paper1_cycles
+		summary["cycles_scaled"] = paper1_cycles.summarize_cycles(rows)
 	for step, key in (("cycles-large", "cycles_large"), ("cycles-large-tolerant", "cycles_large_tolerant")):
 		rows = jsonl(sorted((out / step / "results").glob("*.jsonl")))
 		if rows:
@@ -1362,7 +1426,7 @@ def write_saved(context: Context, summary: dict) -> Path:
 		"gurobi_probe": json.loads(check.read_text()).get("gurobi_probe") if check.exists() else None}
 	steps = {}
 	for step in ("paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational", "paths-targets", "paths-proposals",
-			"cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant", "paths-scaling"):
+			"cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant", "cycles-scaled", "paths-scaling"):
 		done = out / step / "done.json"
 		if done.exists():
 			record = json.loads(done.read_text())
@@ -1379,8 +1443,8 @@ def write_saved(context: Context, summary: dict) -> Path:
 	if rows:
 		saved["vertex_scaling_fine"] = summary.get("vertex_scaling_fine")
 		saved_vertex_scaling_fine(rows, directory)
-	for key in ("paths_rational", "paths_targets", "paths_proposals", "cycles", "cycles_tolerant", "cycles_large",
-			"cycles_large_tolerant"):
+	for key in ("paths_rational", "paths_targets", "paths_proposals", "paths_anchored", "cycles", "cycles_tolerant",
+			"cycles_large", "cycles_large_tolerant", "cycles_scaled", "cycles_constructions"):
 		if summary.get(key):
 			saved[key] = summary[key]
 	if summary.get("cycles"):
@@ -1389,6 +1453,12 @@ def write_saved(context: Context, summary: dict) -> Path:
 	if summary.get("cycles_tolerant"):
 		import paper1_cycles
 		paper1_cycles.write_per_instance(out, directory / "cycles-tolerant-per-instance.csv", "cycles-tolerant")
+	if summary.get("cycles_scaled"):
+		import paper1_cycles
+		paper1_cycles.write_per_instance(out, directory / "cycles-scaled-per-instance.csv", "cycles-scaled")
+	if (out / "cycles-factors" / "results").exists():
+		import paper1_cycles
+		paper1_cycles.write_per_instance(out, directory / "cycles-factors-per-instance.csv", "cycles-factors")
 	for step, key in (("cycles-large", "cycles_large"), ("cycles-large-tolerant", "cycles_large_tolerant")):
 		if summary.get(key):
 			import paper1_cycles
@@ -1401,13 +1471,13 @@ def write_saved(context: Context, summary: dict) -> Path:
 			"construction_max_relative_deviation": max((e["construction_max_relative_deviation"] or 0 for e in scaling["table"]),
 				default=None)}
 		saved_paths_scaling(scaling["table"], directory)
-	for key in ("components", "components_large", "components_noclosed", "arithmetic", "bound_grid", "scaling",
+	for key in ("components", "components_large", "components_noclosed", "arithmetic", "bound_grid", "cycles_constructions", "scaling",
 			"scaling_limit", "environment"):
 		if summary.get(key):
 			saved[key] = summary[key]
 	import shutil
 	for name in ("components-per-instance.csv", "components-large-per-instance.csv", "components-noclosed-per-instance.csv",
-			"bound-grid-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
+			"bound-grid-per-instance.csv", "cycles-constructions-per-instance.csv", "arithmetic-per-instance.csv", "scaling-per-instance.csv",
 			"scaling-counters-per-instance.csv", "scaling-limit-per-instance.csv", "scaling-limit-counters-per-instance.csv"):
 		if (out / name).exists():
 			shutil.copy2(out / name, directory / name)
@@ -1457,6 +1527,7 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("paths-rational", step_paths_rational),
 	("paths-targets", step_paths_targets),
 	("paths-proposals", step_paths_proposals),
+	("paths-anchored", step_paths_anchored),
 	("cycles", step_cycles),
 	("cycles-tolerant", step_cycles_tolerant),
 	("cycles-large", step_cycles_large),
@@ -1468,6 +1539,9 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("scaling-limit", lambda context: __import__("paper1_cycles").step_scaling_limit(context)),
 	("components-noclosed", lambda context: __import__("paper1_cycles").step_components_noclosed(context)),
 	("bound-grid", lambda context: __import__("paper1_cycles").step_bound_grid(context)),
+	("cycles-scaled", lambda context: __import__("paper1_cycles").step_cycles_scaled(context)),
+	("cycles-constructions", lambda context: __import__("paper1_cycles").step_cycles_constructions(context)),
+	("cycles-factors", lambda context: __import__("paper1_cycles").step_cycles_factors(context)),
 	("paths-scaling", step_paths_scaling),
 	("summary", write_summary),
 ]
