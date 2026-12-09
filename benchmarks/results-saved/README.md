@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas do Ernesto de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
 | [paper1-dantzig-0581235-2026-12-06](paper1-dantzig-0581235-2026-12-06/summary.json) | A grade `scaling-limit` do artigo 1 (`--profile section4-limit`): 18 anéis de 2^18 a 2^23 pontos com k até 16384, uma chamada por instância, limite de 600 s, nosso método contra o Gurobi sem certificação. Tabelas por instância em [`scaling-limit-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-per-instance.csv) e [`scaling-limit-counters-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-counters-per-instance.csv); resumo [abaixo](#paper1-dantzig-0581235-2026-12-06). |
 | [paper1-dantzig-a4104b7-2026-12-06](paper1-dantzig-a4104b7-2026-12-06/summary.json) | Os 120 anéis da Tabela tab:large do artigo 1 na revisão da nova Seção 4 (`--profile section4-extra`, código de c3d25ba), nos modos exato e tolerante contra o Gurobi. Tabelas por instância em [`cycles-large-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-a4104b7-2026-12-06). |
@@ -43,6 +44,73 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-014a01b-2026-12-08
+
+**Pergunta.** As notas do Ernesto de 08/12 na Seção 4 do artigo 1: (1) rodar
+sem limite de tempo as 10 instâncias do primeiro conjunto que, sem os passos
+em forma fechada, não terminaram em 60 s em 9979613; (2) ver se o tempo do
+Algoritmo 3.1 com tolerância ε > 0, sem cortes e sem forma fechada, se
+aproxima da cota do Corolário cor:cost; (3) testar em aritmética exata se os
+pontos de visita do Gurobi estão nos seus polígonos; (4) registrar os
+comprimentos do modo tolerante.
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+section4-notes --workers 8` na dantzig, commit 014a01b (main, árvore limpa),
+das 21h31 às 22h23 de 08/12, GCC 14.2 em C++26 com `-O3 -DNDEBUG`, GMP 6.3.0,
+Boost 1.86, Gurobi 13.0.3 (uma thread). Etapas `cycles`, `cycles-tolerant`,
+`cycles-large` e `cycles-large-tolerant` com o protocolo de 9979613, mais:
+- o teste dos pontos do Gurobi: cada ponto de visita é testado em racionais
+  contra o polígono de vértices binary64 (segmento quando o polígono é
+  degenerado); para os pontos fora, a distância ao polígono é calculada em
+  binary64 e dividida pelo comprimento ótimo exato;
+- `components-noclosed`: as 10 instâncias, regra `eligible-noclosed`, três
+  repetições, 4 h por chamada (nenhuma chegou perto: a mais lenta, 506 s);
+- `bound-grid`: os 90 anéis com m ∈ {64, 512, 4096} (k ∈ {4, 8, 16, 32, 64},
+  três sementes, duas famílias), regras `eligible` e
+  `eligible-nocuts-noclosed`, configuração `solo-width` (o Algoritmo 3.1 fiel:
+  ε igual à tolerância do modo tolerante, a busca numa peça para quando
+  (r − l)‖b − a‖ ≤ ε/2, sem as sondagens racionais e geométricas, e devolve o
+  menor ciclo ancorado se o teste de otimalidade não fechar), uma chamada,
+  3600 s.
+
+**Resultados.**
+- Ciclos e anéis: comparando os registros brutos, os objetivos do Gurobi e os
+  nossos comprimentos são idênticos bit a bit aos de 9979613 nas 4914 + 360
+  chamadas de cada modo. Os tempos ficam dentro do ruído (Gurobi/exato 8,13×
+  contra 8,11× no primeiro conjunto).
+- Pontos do Gurobi fora dos polígonos: 76,3% das chamadas do primeiro
+  conjunto (53,4%, 83,5%, 89,6% e 96,3% para k = 4, 8, 16, 32), nenhuma nos
+  anéis. Maior distância relativa 8,0·10^-7 (k = 8); maior absoluta 0,22.
+  Das 2412 chamadas com objetivo abaixo do ótimo, 2394 têm ponto fora; nas
+  outras 18 todos os pontos estão dentro e o objetivo fica abaixo do
+  comprimento do tour pelos pontos (violação do cone). Na chamada de maior
+  déficit (stars-0000040-k8, 2,26 abaixo de 1,15·10^6), cinco pontos fora, o
+  mais longe a 0,18.
+- Modo tolerante: excesso relativo sobre o ótimo de 3,4·10^-15 na mediana e
+  2,6·10^-7 no máximo no primeiro conjunto (5,9·10^-15 e 6,9·10^-7 nos anéis);
+  todas as chamadas dentro de ε.
+- As 10 instâncias sem forma fechada: todas resolvidas com o ótimo exato, no
+  Passo 3 em racionais, de 82 s a 506 s (716 a 2441 TPPs ancorados em
+  racionais). Juntando-as a 9979613, a linha "sem forma fechada" do primeiro
+  conjunto da Tabela tab:components fica 1638 resolvidas, 132 411 TPPs
+  ancorados, 9,5% das peças descartadas, 219,5 sondagens por peça buscada e
+  razão de tempo 3,55; nas 250 instâncias com peça buscada, 4011× em média
+  geométrica.
+- `bound-grid`: o tempo não se aproxima da cota. Sem cortes e sem forma
+  fechada, no máximo 6617 TPPs ancorados (≈ as pontas das peças do polígono
+  buscado, da ordem de m) e no máximo 97 sondagens e 8 peças buscadas por
+  chamada, contra O(kn(1 + log⁺(ℓ/ε))) na cota (k = 64, m = 4096: kn ≈
+  1,7·10^7). O custo por TPP ancorado cresce cerca de 3× quando k e n dobram,
+  contra 8× em O(nk² log n). 156 das 180 chamadas fecham pelo teste de
+  otimalidade (Passo 2); as outras 24 param pela largura (22 sem cortes e
+  sem forma fechada). Mais lenta: 240 s (intersectante k = 64, m = 4096); com
+  cortes e forma fechada, no máximo 1,3 s e 32 TPPs ancorados.
+
+**Limitações.** Uma rodada; uma chamada por instância na `bound-grid`. As 10
+instâncias sem forma fechada vêm de uma rodada separada da de 9979613, na
+mesma máquina e revisão equivalente do código exato. A distância dos pontos
+fora é calculada em binary64. As outras limitações são as de 9979613.
 
 ## paper1-dantzig-9979613-2026-12-07
 

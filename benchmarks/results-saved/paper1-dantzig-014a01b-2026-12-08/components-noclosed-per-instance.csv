@@ -1,0 +1,11 @@
+name,k,n,largest,rule,ms,status,step,exact,anchored,probes,closed_form,pieces,pieces_cut,piece_ends,piece_ends_evaluated,pieces_searched,rational_anchored,rational_probes,rational_cycle_recoveries,rational_anchor_recoveries
+bangkok_n010_seed1279-k8,8,32,4,eligible-noclosed,157647,FloatingPointLimit,3,True,132,128,0,8,0,8,8,3,938,934,1,0
+berlin_n010_seed1797-k4,4,30,12,eligible-noclosed,81531.9,FloatingPointLimit,3,True,61,57,0,8,2,8,8,2,716,712,1,0
+chicago_n005_seed9203-k4,4,22,7,eligible-noclosed,199144,FloatingPointLimit,3,True,69,65,0,8,2,8,8,2,984,980,1,0
+kuala_lumpur_n010_seed4184-k8,8,32,4,eligible-noclosed,505857,FloatingPointLimit,3,True,119,115,0,8,0,8,8,4,2441,2437,1,4
+melbourne_n010_seed3556-k4,4,22,6,eligible-noclosed,120342,FloatingPointLimit,3,True,68,63,0,10,4,10,10,2,946,941,1,0
+melbourne_n010_seed3556-k8,8,42,6,eligible-noclosed,502030,FloatingPointLimit,3,True,63,59,0,8,2,8,8,2,948,944,1,0
+mumbai_n015_seed1126-k4,4,16,4,eligible-noclosed,109045,FloatingPointLimit,3,True,70,66,0,8,2,8,8,2,955,951,1,0
+osaka_n005_seed1680-k4,4,21,7,eligible-noclosed,143337,FloatingPointLimit,3,True,67,63,0,8,2,8,8,2,943,939,1,0
+osaka_n010_seed5583-k8,8,38,7,eligible-noclosed,258067,FloatingPointLimit,3,True,62,58,0,8,2,8,8,2,1121,1117,1,0
+tokyo_n010_seed5766-k8,8,43,9,eligible-noclosed,181594,FloatingPointLimit,3,True,60,56,0,8,2,8,8,2,895,891,1,0
