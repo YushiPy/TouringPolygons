@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas do Ernesto de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
 | [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas do Ernesto de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
 | [paper1-dantzig-0581235-2026-12-06](paper1-dantzig-0581235-2026-12-06/summary.json) | A grade `scaling-limit` do artigo 1 (`--profile section4-limit`): 18 anéis de 2^18 a 2^23 pontos com k até 16384, uma chamada por instância, limite de 600 s, nosso método contra o Gurobi sem certificação. Tabelas por instância em [`scaling-limit-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-per-instance.csv) e [`scaling-limit-counters-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-counters-per-instance.csv); resumo [abaixo](#paper1-dantzig-0581235-2026-12-06). |
@@ -44,6 +45,81 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-96fe844-2026-12-10
+
+**Pergunta.** As notas do Ernesto de 09/12 no artigo 1. (A) Comparar as três
+construções do TPP, cada uma no fluxo certificado, em caminhos de polígonos
+disjuntos e intersectantes e nos TPPs com s = t que o método do CTPP resolve;
+se Tan e Jiang fosse bem mais rápida nos intersectantes, refazer os
+experimentos com a regra "nossa nos disjuntos, Tan e Jiang nos demais".
+(B) Explicar por que o Gurobi fica abaixo do ótimo e põe pontos fora dos
+polígonos em 49,1% e 76,3% das chamadas do primeiro conjunto e em nenhuma dos
+anéis: pela escala ou pela degenerescência dos tours ótimos.
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile
+notes-0912 --workers 8` na dantzig, commit 96fe844 (main, árvore limpa), de
+01h24 às 01h41 de 10/12, GCC 14.2 em C++26, Gurobi 13.0.3 (uma thread).
+- `paths-proposals`: os caminhos da Seção 5 (125 disjuntos na grade fina, 200
+  intersectantes), três repetições, runs `certified`, `certified_eager`,
+  `certified_tan_jiang` e `certified_tjint`. Com `TanJiang` e
+  `TanJiangIntersecting`, o Passo 3 do fluxo nos intersectantes também usa a
+  construção exata de Tan e Jiang.
+- `paths-anchored`: 400 TPPs com s = t (k ∈ {4, …, 64}, m ∈ {8, 64, 512,
+  4096}, 10 sementes, duas famílias): k + 1 polígonos do gerador dos anéis,
+  s = t no ponto médio de uma aresta do primeiro, o caminho pelos outros k.
+- `cycles-constructions`: os 1638 ciclos e os 90 anéis com m ≤ 4096, uma
+  chamada, regras `eligible`, `eligible-eager`, `eligible-tanjiang` e
+  `eligible-tjint` (a construção de todo TPP ancorado, em binary64 e nas
+  recuperações racionais com interseções).
+- `cycles`, `cycles-large`: como em 014a01b, agora com `vertex_contacts` e
+  `coincident_contacts` (pontos de visita do tour ótimo exato que são
+  vértices do polígono ou coincidem com outro ponto de visita).
+- `cycles-scaled`: os 1638 ciclos multiplicados por 2^−p (p o menor inteiro
+  com max|coordenada| ≤ 2^p; exato), Gurobi com os mesmos parâmetros, uma vez.
+- `cycles-factors`: anéis com m ∈ {4, 8, 16, 64, 512}, três sementes, duas
+  famílias, na ordem do anel e com os polígonos embaralhados; Gurobi uma vez.
+
+**Resultados (A).** Razão de tempo contra a nossa construção, média
+geométrica por instância; todas as construções certificaram todas as
+instâncias, e os comprimentos exatos do CTPP são iguais nas quatro regras em
+todas as 1728 instâncias.
+
+| Instâncias | Dror et al. | Tan e Jiang | regra |
+|---|---|---|---|
+| s ≠ t, disjuntos (125) | 1,143 | 1,134 | 0,997 |
+| s ≠ t, intersectantes (200) | 1,798 | 0,724 (1,04 com k = 4, 0,47 com k = 64) | 0,723 |
+| s = t, disjuntos (200) | 1,117 | 1,107 | 0,999 |
+| s = t, intersectantes (200) | 1,681 | 1,080 (mais rápida em 33) | 1,079 |
+| CTPP, 1638 ciclos | 1,040 | 1,033 | 1,011 |
+| CTPP, 45 anéis disjuntos | 1,437 | 1,351 | 0,998 |
+| CTPP, 45 anéis intersectantes | 3,178 | 1,427 (nunca mais rápida) | 1,427 |
+
+Tan e Jiang só é mais rápida nos caminhos com s ≠ t de polígonos
+intersectantes. Nos TPPs com s = t e no CTPP, a nossa é a mais rápida ou
+empata; pelo critério da nota, fica a nossa e os experimentos não mudam.
+
+**Resultados (B).**
+- Escala não explica: escalados, 44,3% abaixo e 77,3% fora (originais: 49,1%
+  e 76,3%); por k, 19,7/51,6, 45,1/85,1, 62,4/93,1 e 75,3/98,6.
+- Degenerescência não explica sozinha: no primeiro conjunto, 81,7% dos pontos
+  de visita ótimos são vértices e 5,8% coincidem com outro; nos anéis, 64,7% e
+  1,1%, sem nenhuma falha. Chamadas com pontos coincidentes: 58,8%/83,0%; só
+  vértices: 46,6%/74,6%.
+- O que separa: poucos vértices por polígono e ordem cíclica que faz o tour
+  virar bruscamente. Na ordem do anel, nenhuma chamada abaixo, e pontos fora só
+  com m ≤ 8 (disjuntos m = 4: 40%; intersectantes m = 4 e 8: 66,7% e 13,3%).
+  Embaralhados, abaixo em 20–40% com m ≤ 16 e fora em 53–80% com m ≤ 64;
+  com m = 512 nenhuma falha. Os embaralhados têm 82–95% dos pontos em
+  vértices, mas m = 512 também, então a fração de vértices não é a causa.
+  O primeiro conjunto tem as duas coisas (cerca de 6 vértices por polígono e
+  ordem aleatória); no Mac, pô-lo em ordem angular não mudou as taxas
+  (48% e 74%).
+
+**Limitações.** (B) é uma associação medida, não um mecanismo provado. Os
+tempos de (A) são de uma máquina compartilhada, três repetições nos caminhos e
+uma chamada nos ciclos. Os pontos de visita do Gurobi são testados contra os
+polígonos de vértices binary64.
 
 ## paper1-dantzig-014a01b-2026-12-08
 
