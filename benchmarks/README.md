@@ -841,84 +841,38 @@ solver, o commit (`E-ours-<commit>-16threads-300s`). As máquinas estão descrit
 Cada solver é julgado pelo próprio critério: "resolvida" é o `is_optimal` do Fekete,
 `(UB−LB) ≤ eps·UB + eps`, e o `UB ≤ (1+eps)·LB` do nosso.
 
-## Artigo 1: os experimentos da Seção 7
+## Artigo 1 (CTPP)
 
-Um comando roda todos os experimentos do artigo 1 em sequência, num job em segundo
-plano que sobrevive ao fim da sessão SSH:
+O guia de reprodução do artigo, em inglês, está no [README principal](../README.md#reproducing-the-ctpp-paper):
+a tag `ctpp-paper`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
+tabela. O resumo da rodada do artigo está em
+[`results-saved/paper1-dantzig-9d8a4d5-2026-12-11`](results-saved/paper1-dantzig-9d8a4d5-2026-12-11).
 
 ```bash
-./scripts/run_paper1_experiments.sh            # tudo; ou --smoke (minutos) e --plan
+python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
+python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8
+python3 benchmarks/tpp.py jobs log paper1-experiments --follow
 ```
 
-A lógica vive em `benchmarks/_internal/paper1_experiments.py`. As etapas, nesta ordem:
-
-| Etapa | O que mede |
-|---|---|
-| `build`, `check` | compila o `tpp-unordered` (como a configuração C) e as ferramentas com Gurobi; confere o corpus e resolve um caminho de um triângulo no Gurobi |
-| `paths-random` | 7.1: caminhos gerados (disjuntos e com interseção, k de 4 a 64, 8 a 4096 pontos por polígono, 10 sementes, 3 repetições): o oráculo certificado (gap zero e a tolerância do Gurobi), as construções preguiçosa e completa com os cones que constroem, e o SOCP do Gurobi (`tpp-convex-path-benchmark`) |
-| `bnb-cycle` | 7.2: o nosso B&B do TSPN na configuração C nas 558 instâncias (300 s, uma thread), com o modo como cada chamada ao oráculo fechou |
-| `capture-cycle`, `replay-cycle` | chamadas do oráculo do ciclo capturadas do B&B em 40 instâncias (semente 20261021, entre as de pelo menos mil chamadas; até 200 mil chamadas, uma a cada n para capturar cerca de 2000 por instância, reduzidas a 400) e repetidas contra o SOCP do Gurobi (`tpp-convex-vertex-scaling --replay`) |
-| `capture-path`, `replay-path` | o mesmo com o B&B no modo caminho (início e fim de cada instância) e `tpp-convex-path-benchmark --replay` |
-| `vertex-scaling` | uma chamada do ciclo com k = 3, 5 e 10 regiões e até 32.768 pontos por região, contra o Gurobi |
-| `anchor-probes` | o caminho exato nas chamadas capturadas: TPPs ancorados e sondas, com e sem a construção |
-| `no-polish` | o B&B com e sem o polimento por pontos interiores (`--no-cycle-polish`), 60 s, as 558 instâncias |
-| `paths-fine` | caminhos numa grade mais fina (2⁻³⁰), com até 32.768 vértices por polígono, 5 sementes: o oráculo certificado contra o Gurobi e, nos disjuntos, as construções sozinhas, incluindo a de Tan e Jiang (`tan_jiang`) |
-| `vertex-scaling-fine` | `vertex-scaling` na grade fina, até 131.072 pontos por região (a grade de 2⁻¹³ limita as regiões a cerca de mil vértices) |
-| `paths-rational` | os 400 caminhos de `paths-random`: a construção em binary64 do Passo 1 (`binary64`) contra a construção racional completa do Passo 3 (`rational`), ambas sozinhas |
-| `paths-targets` | os 125 caminhos disjuntos de `paths-fine` com 1000 alvos sorteados ao redor: as construções preguiçosa, ansiosa e de Tan e Jiang respondendo r ∈ {1, 10, 100, 1000} alvos com um só conjunto de mapas (`targets`) |
-| `paths-proposals` | o fluxo certificado com a construção ansiosa e a de Tan e Jiang propondo no Passo 1 (`certified_eager`, `certified_tan_jiang`): os 125 disjuntos de `paths-fine`, e a ansiosa nos 200 com interseções de `paths-random` |
-| `summary` | `summary.json`, `summary.md` e um `.tar.gz` com as saídas (sem entradas e logs) |
+A lógica vive em `benchmarks/_internal/paper1_experiments.py` (etapas e perfis) e
+`paper1_cycles.py` (as etapas de ciclos). O perfil `ctpp` roda exatamente o que o artigo e o
+suplemento relatam: `build`, `check`, `paths-random`, `paths-fine`, `paths-rational`,
+`paths-proposals`, `paths-anchored`, `cycles`, `cycles-tolerant`, `cycles-large`,
+`cycles-large-tolerant`, `components`, `components-large`, `arithmetic`,
+`cycles-constructions` e `summary`. Os outros perfis e etapas (`paper`, `notes-0912`,
+`scaling`, o B&B, as capturas, `bound-grid` etc.) respondem a perguntas de rascunhos
+anteriores e não alimentam o artigo submetido; `--help` lista todos.
 
 Cada etapa grava `done.json` e é pulada ao rodar de novo; as que escrevem um arquivo por
-caso retomam caso a caso. `--only ETAPA` e `--redo ETAPA` escolhem etapas. Os processos
-de medição rodam um por núcleo físico, presos a ele no Linux. A saída fica em
-`workspace/experiments/paper1/<host>-<commit>/`. Na armijo, a primeira execução levou 20 min.
+caso retomam caso a caso. `--only ETAPA` e `--redo ETAPA` escolhem etapas, e `--smoke` roda
+tudo em tamanhos pequenos. Os processos de medição rodam um por núcleo físico, presos a ele no
+Linux. A saída fica em `workspace/experiments/paper1/<host>-<commit>/` (ou em `--output`); o
+`summary` grava `summary.json`, `summary.md`, a pasta compacta `saved/` (o que vai para
+`results-saved/`) e um `.tar.gz` das saídas.
 
-`paths-fine` e `vertex-scaling-fine` entraram depois (4/11/2026). Para rodá-las sobre uma
-saída anterior, recompilando as ferramentas e refazendo o resumo:
-
-```bash
-python3 benchmarks/tpp.py paper1-experiments --output benchmarks/workspace/experiments/paper1/armijo-ba8c122 --redo build
-```
-
-`paths-rational`, `paths-targets` e `paths-proposals` entraram em 6/11/2026 (revisão do
-artigo 1 sem B&B), e `cycles` (o `paper1-cycles` abaixo, na mesma campanha) em 9/11.
-
-Desde 9/11, o artigo usa só `paths-random`, `paths-fine`, `paths-rational`,
-`paths-targets`, `paths-proposals` e `cycles`. `--profile paper` roda exatamente essas
-etapas, com `build`, `check` e `summary`:
-
-```bash
-./scripts/run_paper1_experiments.sh --profile paper --workers 8
-```
-
-- **Build.** Compila só as ferramentas dessas etapas (`tpp-convex-path-benchmark` e
-  `tpp-convex-cycle-sequences`). Nenhuma inclui `<print>`, então o GCC 13 basta: a sondagem
-  do compilador só exige `<print>` das ferramentas que o incluem.
-- **Saída.** O `summary` grava também `saved/`. Lá ficam o `summary.json` compacto e as
-  tabelas por instância (`paths-random-per-instance.csv`, `paths-fine-per-instance.csv`,
-  `cycles-per-instance.csv`), nos formatos que o script das figuras do artigo lê. É o que
-  vai para `results-saved/`.
-
-### Ciclos por sequências aleatórias (`paper1-cycles`)
-
-```bash
-python3 benchmarks/tpp.py paper1-cycles --plan        # tamanhos e saída
-python3 benchmarks/tpp.py paper1-cycles               # job em segundo plano; --smoke, --limit N, --seconds S
-```
-
-A §7.2 do artigo 1 depois de 6/11/2026: o método das âncoras na fronteira sozinho
-(Algoritmo 4.1, `refine_contacts=false`, gap zero, sem polimento) contra o SOCP do
-Gurobi (normais unitárias, parâmetros padrão, uma thread). Para cada uma das 558
-instâncias do Fekete e cada k ∈ {4, 8, 16, 32} até o número de regiões, k regiões
-sorteadas com semente fixa, seus fechos convexos exatos, em ordem cíclica aleatória:
-1638 ciclos, 3 repetições, um processo por instância (`tpp-convex-cycle-sequences`).
-Cada chamada registra o tempo, o passo que retornou, os TPPs ancorados, as sondas e as
-recuperações racionais, e o objetivo do Gurobi contra o nosso L provado. `--limit N`
-fica com as N primeiras instâncias em ordem de nome, e o resumo registra o corte. A
-saída fica em `workspace/experiments/paper1-cycles/<host>-<commit>/`; no macOS o plano
-registra a fonte de energia, porque o modo de pouca energia na bateria deixa tudo
-cerca de 1,6× mais lento.
+`python3 benchmarks/tpp.py paper1-cycles` roda só os ciclos do primeiro conjunto (as 558
+instâncias do Fekete, k ∈ {4, 8, 16, 32}) contra o Gurobi, fora da campanha; `--plan`,
+`--smoke`, `--limit N` e `--seconds S` funcionam como acima.
 
 ## Preservação de resultados
 

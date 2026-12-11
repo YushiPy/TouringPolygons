@@ -157,6 +157,86 @@ commands. New results and raw data are local by default;
 `fekete-comparison` is the exception with a full corpus, because the SIICUSP
 material uses its files.
 
+## Reproducing the CTPP paper
+
+The paper *Polynomial-time ε-optimal and exact methods for the closed touring
+polygons problem* (Birgin and Ushijima) and its supplementary material report
+experiments from a single run of revision `9d8a4d5`, tagged `ctpp-paper`.
+Every number in the paper and in the supplement comes from that run, and its
+compact outputs are in
+[`benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11`](benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11).
+
+**Requirements.** Linux on x86-64 (macOS also works, but its times are not
+comparable); GCC 13 or later in C++23 mode (the paper used GCC 14.2 in C++26
+mode); CMake; and Gurobi 13 with a license for the user who runs it, found
+through `GUROBI_HOME` or a standard install under `/opt`. GMP, the Boost headers
+and the Python environment are installed without administrator rights by
+`./scripts/install_dependencies.sh`.
+
+**Run.**
+
+```bash
+git clone --recurse-submodules https://github.com/YushiPy/TouringPolygons.git
+cd TouringPolygons
+git checkout ctpp-paper
+./scripts/install_dependencies.sh
+python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
+python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8
+python3 benchmarks/tpp.py jobs log paper1-experiments --follow
+```
+
+`--plan` lists the steps, sizes and output folder without running anything,
+and `--smoke` runs every step on small sizes in under a minute. The run is a
+detached job that survives the end of an SSH session; running the command again
+resumes it, skipping the steps already done. Timing steps use one process per
+physical core, pinned to it on Linux, so `--workers` should not exceed the
+number of performance cores. The output is written to
+`benchmarks/workspace/experiments/paper1/<host>-<commit>/`: one folder per step
+with the raw results, `summary.json` and `summary.md`, the compact `saved/`
+folder (what `results-saved` keeps), and a `.tar.gz` of the outputs.
+
+**Time.** 1 h 45 min with 8 workers on an Intel Core i9-12900K (the machine of
+the paper) and 1 h 52 min on an AMD Ryzen 7 9700X.
+
+**What to expect.** The exact results of our method (states, bounds, lengths,
+certificates and every counter) are deterministic. The same profile on the
+second machine, with GCC 13.3 in C++23 mode and Gurobi 13.0.2, reproduced them
+bit for bit. Gurobi's objectives changed by up to 6.5e-6 in relative terms
+between the two machines, and so did the shares of its solutions below our
+proved lower bound or with points outside the polygons (49.1% and 76.3% on the
+paper's machine, 48.0% and 76.6% on the other). Times, and therefore the time
+ratios, change from machine to machine; they changed by up to about 40%, with
+the same conclusions.
+
+**Where each result comes from.** Files of `saved/`, one row per instance (the
+times are medians of three repetitions):
+
+| Paper | Step | File | Columns |
+|---|---|---|---|
+| Section 4.2, rational against mixed arithmetic | `arithmetic` | `arithmetic-per-instance.csv` | `rule` (`eligible` or `eligible-rational`), `ms`, `exact` |
+| Section 4.3, Table 1 (cuts and closed-form steps) | `components`, `components-large` | `components-per-instance.csv`, `components-large-per-instance.csv` | `rule` (`eligible`, `eligible-nocuts`, `eligible-noclosed`), `ms`, `anchored`, `pieces`, `pieces_cut`, `pieces_searched`, `probes`, `closed_form`, `rational_*` |
+| Section 4.4, Table 2 (Gurobi), exact mode | `cycles`, `cycles-large` | `cycles-per-instance.csv`, `cycles-large-per-instance.csv` | `ours_ms`, `gurobi_ms`, `gurobi_build_ms`, `gurobi_minus_L_rel` (below), `gurobi_outside`, `gurobi_outside_rel` (outside, distance), `certified_status`, `certify_ms` (with certification) |
+| Section 4.4, tolerant mode | `cycles-tolerant`, `cycles-large-tolerant` | `cycles-tolerant-per-instance.csv`, `cycles-large-tolerant-per-instance.csv` | `ours_ms`, `gurobi_ms`, `ours_upper`, `ours_exact_upper` |
+| Supplement, Section S5, Figure S10 and paths against Gurobi | `paths-random` | `summary.json` (`paths_random`), `paths-random-per-instance.csv` | `certified_ms`, `gurobi_ms`, `closed_by`, `gurobi_minus_L_rel` |
+| Supplement, Section S5, constructions alone | `paths-fine`, `paths-rational` | `summary.json` (`paths_fine`, `paths_rational`), `paths-fine-per-instance.csv` | `lazy_ms`, `eager_ms`, `tan_jiang_ms`, `lazy_cones` |
+| Supplement, Table S1 (constructions of the TPP) | `paths-proposals`, `paths-anchored`, `cycles-constructions` | `summary.json` (`paths_proposals`, `paths_anchored`), `cycles-constructions-per-instance.csv` | `rule` (`eligible`, `eligible-eager`, `eligible-tanjiang`, `eligible-tjint`), `ms` |
+
+Two definitions are needed to read these files:
+
+- `gurobi_minus_L_rel` is (Gurobi's objective − L) / max(1, L), where L is our
+  lower bound: exact when the call returned exact contacts, rounded outward
+  otherwise. A negative value means that Gurobi's objective is below the proved
+  optimum.
+- `status` is the state of our method (in the cycle CSVs, `certified_status`
+  uses the same states as numbers: 2 `Optimal`, 3 `FloatingPointLimit`,
+  4 `OracleFailure`). `Optimal` means that the binary64 rounding of the exact
+  optimal tour passes the exact check. `FloatingPointLimit` with `exact` true
+  means that the method found and certified the exact optimal tour, but its
+  binary64 rounding does not pass that check; the exact tour and its bounds are
+  still reported. `certified_status` is the state of the certified baseline
+  that starts from Gurobi's visit points; `OracleFailure` means that it could
+  not certify them. `gurobi_status` is Gurobi's own code (2 is `OPTIMAL`).
+
 ## Documentation
 
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) (in Portuguese): setup, development

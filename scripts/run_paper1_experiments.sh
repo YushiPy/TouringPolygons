@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Artigo 1, Seção 7: todos os experimentos em sequência nesta máquina, num job em
+# Artigo 1 (CTPP): os experimentos em sequência nesta máquina, num job em
 # segundo plano que sobrevive ao fim da sessão SSH. Rodar de novo retoma de onde parou
 # (cada etapa grava done.json). Os argumentos passam adiante, por exemplo --smoke (tamanhos
-# pequenos, minutos) ou --plan (só mostra as etapas); --profile paper roda tudo o que o
-# artigo usa, numa só revisão (caminhos, construções, muitos vértices, ciclos e escala, sem
-# B&B), e --profile scaling só a varredura de escala (polígonos regulares em linha e em
-# zigue-zague). A lógica vive em
+# pequenos, minutos) ou --plan (só mostra as etapas); --profile ctpp roda tudo o que o
+# artigo submetido relata, numa só revisão (guia no README, "Reproducing the CTPP paper").
+# A lógica vive em
 # benchmarks/_internal/paper1_experiments.py; prepare antes com
 # scripts/install_dependencies.sh. Precisa da licença do Gurobi para este usuário.
 set -euo pipefail
