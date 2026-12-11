@@ -1,10 +1,10 @@
-"""Paper 1 (Section 7): every experiment in one resumable command.
+"""Paper 1 (the CTPP): every experiment in one resumable command.
 
     python3 benchmarks/tpp.py paper1-experiments            # starts a detached job
     python3 benchmarks/tpp.py paper1-experiments --plan     # steps, sizes and output, nothing run
     python3 benchmarks/tpp.py paper1-experiments --smoke    # small sizes, a few minutes
     python3 benchmarks/tpp.py paper1-experiments --foreground --only paths-random
-    python3 benchmarks/tpp.py paper1-experiments --profile paper   # only what the paper uses
+    python3 benchmarks/tpp.py paper1-experiments --profile ctpp    # what the submitted paper reports
 
 Steps, in order (each writes STEP/done.json and is skipped when run again; a
 step killed midway resumes case by case where it writes one file per case):
@@ -77,8 +77,13 @@ step killed midway resumes case by case where it writes one file per case):
                    benchmarks/results-saved, in the formats the paper's
                    figure script reads) and a tarball of the outputs
 
---profile paper runs every step the paper uses, so that all of its numbers
-come from one revision on one machine (since 2026-11-18): build, check,
+--profile ctpp runs every step that the submitted paper and its supplement
+report, so that all of their numbers come from one revision on one machine
+(since 2026-12-11): build, check, paths-random, paths-fine, paths-rational,
+paths-proposals, paths-anchored, components, components-large, arithmetic,
+cycles, cycles-tolerant, cycles-large, cycles-large-tolerant,
+cycles-constructions and summary. The older --profile paper ran the steps of
+the draft of 2026-11-18: build, check,
 paths-random, paths-fine, vertex-scaling-fine, paths-rational, paths-targets,
 paths-proposals, cycles, cycles-tolerant, paths-scaling and summary.
 --profile scaling runs build, check, paths-scaling and summary; --profile
@@ -476,7 +481,15 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# flow (paths with s != t and s = t) and in the method for the CTPP; and why
 	# Gurobi fails on the first set and not on the rings (scale, degeneracy).
 	"notes-0912": ["build", "check", "paths-proposals", "paths-anchored", "cycles", "cycles-large", "cycles-scaled",
-		"cycles-factors", "cycles-constructions", "summary"]}
+		"cycles-factors", "cycles-constructions", "summary"],
+	# Everything that the submitted paper (Section 4) and its supplement
+	# (Section S5) report, on one revision and one machine (11/12): the paths
+	# against Gurobi and the constructions of the TPP (S5), and the components,
+	# the arithmetic, Gurobi and the constructions in the method for the CTPP
+	# (Section 4 and Table S5.1).
+	"ctpp": ["build", "check", "paths-random", "paths-fine", "paths-rational", "paths-proposals", "paths-anchored",
+		"components", "components-large", "arithmetic", "cycles", "cycles-tolerant", "cycles-large",
+		"cycles-large-tolerant", "cycles-constructions", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -1559,7 +1572,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 	parser.add_argument("--output", help="output directory (default: workspace/experiments/paper1/<host>-<commit>)")
 	parser.add_argument("--foreground", action="store_true", help="run here instead of starting a detached job")
 	parser.add_argument("--archive", help="the 558-case archive (default: Fekete's upstream checkout, from fekete-setup)")
-	parser.add_argument("--profile", choices=sorted(PROFILES), help="a fixed set of steps (paper: what paper 1 uses)")
+	parser.add_argument("--profile", choices=sorted(PROFILES), help="a fixed set of steps (ctpp: what the submitted paper reports)")
 	parser.add_argument("--seconds", type=float, default=600.0, help="cycles: cap on each of our calls (default 600)")
 	parser.add_argument("--limit", type=int, help="cycles: only the first N corpus cases in name order")
 	args = parser.parse_args(argv)

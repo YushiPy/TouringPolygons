@@ -241,9 +241,14 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 # against rational arithmetic (4.2), Gurobi (4.3, the cycles steps) and a grid
 # in n and k (4.4). Every step uses the same tool, protocol and machine.
 
-COMPONENT_RULES = "eligible,eligible-nocuts,eligible-noclosed,eligible-nocuts-noclosed"
+# The three configurations of Table tab:components. Until 11/12 the step also
+# ran eligible-nocuts-noclosed, which the paper does not report, under a cap of
+# 60 s that stopped ten calls without the closed-form steps (run
+# dantzig-9979613, rerun without a limit in 014a01b). Since 11/12 the cap only
+# guards against a hang, so that every call of the table ends in one run.
+COMPONENT_RULES = "eligible,eligible-nocuts,eligible-noclosed"
 ARITHMETIC_RULES = "eligible,eligible-rational"
-COMPONENT_SECONDS = 60.0
+COMPONENT_SECONDS = 4 * 3600.0
 # How the effect of the cuts grows with m (Ernesto's note in Section 4.2,
 # 06/12): the rings with m = 4096, with and without the cuts, under a cap far
 # above what any call needs, so that every call finishes.
