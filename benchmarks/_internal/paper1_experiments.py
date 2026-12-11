@@ -11,11 +11,11 @@ step killed midway resumes case by case where it writes one file per case):
 
   build            tpp-unordered (as configuration C) and the Gurobi tools
   check            the corpus archive, and a one-instance Gurobi solve
-  paths-random     Section 7.1: generated paths (disjoint and intersecting,
+  paths-random     supplement, Section S5: generated paths (disjoint and intersecting,
                    growing k and vertices per polygon): our certified oracle,
                    the lazy and eager constructions with the cones they build,
                    and Gurobi's SOCP (tpp-convex-path-benchmark)
-  bnb-cycle        Section 7.2: our TSPN B&B in configuration C on the 558
+  bnb-cycle        draft of 2026-11-05 only: our TSPN B&B in configuration C on the 558
                    corpus cases, with how each oracle call closed
   capture-cycle    cycle oracle calls captured from that B&B on 40 cases
   replay-cycle     the captured calls: ours against Gurobi's SOCP
@@ -56,13 +56,13 @@ step killed midway resumes case by case where it writes one file per case):
                    of paths-fine and the 200 intersecting paths of
                    paths-random (added 2026-11-06; Tan and Jiang's on
                    intersecting polygons since 2026-11-18)
-  cycles           paper1-cycles (Section 5.2): 1638 cycles through random
-                   sequences of the corpus, Algorithm 4.1 against Gurobi
+  cycles           paper1-cycles (Section 4.4): 1638 cycles through random
+                   sequences of the corpus, Algorithm S4.2 against Gurobi
                    (added 2026-11-09; see paper1_cycles.py)
   cycles-tolerant  the same cycles with a gap of 1e-6 times the cycle's
                    perimeter, Gurobi's default scale, instead of zero:
-                   Algorithm 4.1 in binary64 first (boundary_search_gap, no
-                   sweeps), bounds proved by directed rounding, the exact path
+                   Algorithm S4.2 in binary64 first (boundary_search_gap, no
+                   sweeps), bounds proved in interval arithmetic, the exact path
                    only when that ends open (added 2026-11-10)
   paths-scaling    k congruent regular m-gons in two placements that bracket
                    the work of the last-step maps: on a line (every vertex in
@@ -136,6 +136,10 @@ CAPTURE_MAX_CALLS = 200_000
 CAPTURE_TARGET = 2000  # captured calls per case before reduction
 REPLAY_CALLS = 400
 GUROBI_TOOLS = ["tpp-convex-path-benchmark", "tpp-convex-vertex-scaling", "tpp-convex-anchor-probes"]
+# Steps that run without Gurobi: only our method, with the cycle tool built
+# without it when no Gurobi installation is found (GUROBI_HOME or /opt, /Library).
+GUROBI_FREE_STEPS = {"build", "check", "summary", "components", "components-large", "arithmetic",
+	"cycles-constructions"}
 
 
 # --------------------------------------------------------------------------- context
@@ -151,6 +155,7 @@ class Context:
 		self.cores = physical_cores()
 		self.workers = args.workers or max(1, len(self.cores) if self.cores else (os.cpu_count() or 2) // 2)
 		self.tools: dict[str, Path] = {}
+		self.gurobi = True  # main() sets it from the Gurobi installation found
 		self._cases = None
 
 	def log(self, message: str) -> None:
@@ -172,10 +177,12 @@ class Context:
 			from convert_instances import convert_json_case
 			if self.args.archive:
 				fekete_reference.ARCHIVE_OVERRIDE = Path(self.args.archive)
-			archive = fekete_reference.instance_archive()
+				archive = fekete_reference.instance_archive()
+			else:
+				archive = corpus_archive()
 			if not archive.is_file():
 				raise SystemExit(f"The 558-case archive is missing ({archive}). Run "
-					"'python3 benchmarks/tpp.py fekete-setup' once, or pass --archive PATH.")
+					"'git submodule update --init third_party/tspn-socg' once, or pass --archive PATH.")
 			cases = {}
 			with zipfile.ZipFile(archive) as file:
 				for member in sorted(file.namelist()):
@@ -188,6 +195,31 @@ class Context:
 				cases = {name: cases[name] for name in chosen}
 			self._cases = cases
 		return self._cases
+
+
+# Seconds of each step in the run of the submitted paper (dantzig-9d8a4d5,
+# 11/12/2026, 8 workers); --plan prints them as the expected time.
+PAPER_STEP_SECONDS = {"build": 3, "check": 0, "paths-random": 702, "paths-fine": 818, "paths-rational": 735,
+	"paths-proposals": 98, "paths-anchored": 205, "cycles": 69, "cycles-tolerant": 38, "cycles-large": 372,
+	"cycles-large-tolerant": 336, "components": 1861, "components-large": 754, "arithmetic": 80,
+	"cycles-constructions": 180, "summary": 0}
+
+
+def format_minutes(seconds: float) -> str:
+	return "< 1 min" if seconds < 60 else f"{seconds / 60:.0f} min" if seconds < 5400 else f"{seconds / 3600:.1f} h"
+
+
+def corpus_archive() -> Path:
+	"""The 558-case archive of Fekete et al.: the copy in the submodule
+	third_party/tspn-socg, which a clone with --recurse-submodules already has,
+	when it is byte for byte the archive of their evaluation; otherwise the one
+	in the upstream checkout of fekete-setup."""
+	import fekete_reference
+	import hashlib
+	bundled = Path(__file__).resolve().parents[2] / "third_party/tspn-socg" / fekete_reference.INSTANCE_ARCHIVE
+	if bundled.is_file() and hashlib.sha256(bundled.read_bytes()).hexdigest() == fekete_reference.INSTANCE_ARCHIVE_SHA256:
+		return bundled
+	return fekete_reference.instance_archive()
 
 
 def physical_cores() -> list[tuple[int, ...]]:
@@ -310,7 +342,7 @@ def path_instance(family: str, k: int, m: int, seed: int, scale: int = SCALE) ->
 
 
 def path_instances(smoke: bool) -> list[dict]:
-	"""Section 7.1, Table 1."""
+	"""Supplement, Section S5 (Table 1 of the 2026-11-05 draft)."""
 	ks, ms, seeds = ((4, 8), (8, 64), 1) if smoke else ((4, 8, 16, 32, 64), (8, 64, 512, 4096), 10)
 	return [path_instance(family, k, m, seed) for family in FAMILIES for k in ks for m in ms for seed in range(seeds)]
 
@@ -400,7 +432,7 @@ def scaling_plan(smoke: bool) -> list[tuple[str, int, int]]:
 
 
 def cycle_instances(smoke: bool, fine: bool = False) -> list[dict]:
-	"""Section 7.2, as oracle-vertex-scaling-2026-10-21: k disjoint regions on a
+	"""Draft of 2026-11-05, Section 7.2, as oracle-vertex-scaling-2026-10-21: k disjoint regions on a
 	circle, each the hull of m points on a disk or an ellipse."""
 	ks, ms, samples = ((3,), (8, 128), 1) if smoke else ((3, 5, 10), (8, 32, 128, 512, 2048, 8192, 32768), 2)
 	if fine:
@@ -459,7 +491,7 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	"paths-scaling", "summary"],
 	"scaling": ["build", "check", "paths-scaling", "summary"],
 	"cycles": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant", "summary"],
-	# Section 4 as restructured on 06/12 (Ernesto's plan of 05/12).
+	# Section 4 as restructured on 06/12 (the review plan of 05/12).
 	"section4": ["build", "check", "components", "arithmetic", "cycles", "cycles-tolerant", "scaling", "summary"],
 	# What Section 4 still needed after the run of c3d25ba (06/12): the rings of
 	# Table tab:large on the same revision, and the grid past 2^21 points.
@@ -468,16 +500,16 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# after the crash at k = 16384 and the kills of run dantzig-a4104b7.
 	"section4-limit": ["build", "check", "scaling-limit", "summary"],
 	# All of Section 4 on one revision, after the closed forms at the right end
-	# of the bracket left the exact search (Ernesto's note, 06/12), with the
+	# of the bracket left the exact search (review note, 06/12), with the
 	# rings of m = 4096 with and without the cuts (his other note).
 	"section4-all": ["build", "check", "components", "components-large", "arithmetic", "cycles", "cycles-tolerant",
 		"cycles-large", "cycles-large-tolerant", "scaling", "scaling-limit", "summary"],
-	# Ernesto's notes of 08/12: Gurobi's visit points tested exactly (the cycle
+	# review notes of 08/12: Gurobi's visit points tested exactly (the cycle
 	# steps again, with the test), the ten cycles without the closed-form steps
 	# and without a time limit, and the rings against the bound of cor:cost.
 	"section4-notes": ["build", "check", "cycles", "cycles-tolerant", "cycles-large", "cycles-large-tolerant",
 		"components-noclosed", "bound-grid", "summary"],
-	# Ernesto's two notes of 09/12: the constructions of the TPP in the certified
+	# the two review notes of 09/12: the constructions of the TPP in the certified
 	# flow (paths with s != t and s = t) and in the method for the CTPP; and why
 	# Gurobi fails on the first set and not on the rings (scale, degeneracy).
 	"notes-0912": ["build", "check", "paths-proposals", "paths-anchored", "cycles", "cycles-large", "cycles-scaled",
@@ -486,7 +518,7 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# (Section S5) report, on one revision and one machine (11/12): the paths
 	# against Gurobi and the constructions of the TPP (S5), and the components,
 	# the arithmetic, Gurobi and the constructions in the method for the CTPP
-	# (Section 4 and Table S5.1).
+	# (Section 4 and Table S1).
 	"ctpp": ["build", "check", "paths-random", "paths-fine", "paths-rational", "paths-proposals", "paths-anchored",
 		"components", "components-large", "arithmetic", "cycles", "cycles-tolerant", "cycles-large",
 		"cycles-large-tolerant", "cycles-constructions", "summary"]}
@@ -499,22 +531,27 @@ def step_build(context: Context) -> dict:
 	built = {}
 	if "tpp-unordered" in wanted:
 		built["tpp-unordered"] = str(native_build.ensure_tool("tpp-unordered"))
-	gurobi = [tool for tool in wanted if tool != "tpp-unordered"]
-	if gurobi:
-		built.update({tool: str(path) for tool, path in zip(gurobi, native_build.ensure_tools(gurobi, gurobi=True))})
+	native = [tool for tool in wanted if tool != "tpp-unordered"
+		and (context.gurobi or tool not in native_build.GUROBI_ONLY_TOOLS)]
+	if native:
+		built.update({tool: str(path) for tool, path in zip(native, native_build.ensure_tools(native, gurobi=context.gurobi))})
 	import paper1_cycles
-	return {"tools": built, "environment": paper1_cycles.build_environment()}
+	return {"tools": built, "environment": paper1_cycles.build_environment(context.gurobi)}
 
 
 def load_tools(context: Context) -> None:
 	context.tools = {"tpp-unordered": native_build.tool_path("tpp-unordered"),
-		**{tool: native_build.tool_path(tool, gurobi=True) for tool in [*GUROBI_TOOLS, CYCLE_TOOL]}}
+		CYCLE_TOOL: native_build.tool_path(CYCLE_TOOL, gurobi=context.gurobi),
+		**({tool: native_build.tool_path(tool, gurobi=True) for tool in GUROBI_TOOLS} if context.gurobi else {})}
 
 
 def step_check(context: Context) -> dict:
 	"""The corpus, and Gurobi: a one-triangle path, first with Gurobi's own license
 	lookup, then with the license files the Fekete runs try (fekete_reference)."""
 	cases = context.cases()
+	if not context.gurobi:
+		return {"cases": len(cases), "workers": context.workers, "cores": [list(core) for core in context.cores],
+			"gurobi": None}
 	probe = context.step_dir("check") / "probe.json"
 	probe.write_text(json.dumps({"instances": [{"name": "probe", "start": [0, 0], "target": [4, 0],
 		"polygons": [[[1, 1], [3, 1], [2, 3]]]}]}))
@@ -782,7 +819,7 @@ def step_paths_proposals(context: Context) -> dict:
 
 
 def anchored_path_instance(family: str, k: int, m: int, seed: int) -> dict:
-	"""A TPP with s = t, as the method for the CTPP solves them (Ernesto's note
+	"""A TPP with s = t, as the method for the CTPP solves them (review note
 	of 09/12): k + 1 polygons on the ring of the second set (paper1_cycles,
 	same generator and grid), s = t the midpoint of a random edge of the first
 	one (exact in binary64), and the path through the other k in ring order."""
@@ -1571,7 +1608,7 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 	parser.add_argument("--workers", type=int, help="parallel processes (default: one per physical core)")
 	parser.add_argument("--output", help="output directory (default: workspace/experiments/paper1/<host>-<commit>)")
 	parser.add_argument("--foreground", action="store_true", help="run here instead of starting a detached job")
-	parser.add_argument("--archive", help="the 558-case archive (default: Fekete's upstream checkout, from fekete-setup)")
+	parser.add_argument("--archive", help="the 558-case archive (default: the copy in third_party/tspn-socg, else the upstream checkout of fekete-setup)")
 	parser.add_argument("--profile", choices=sorted(PROFILES), help="a fixed set of steps (ctpp: what the submitted paper reports)")
 	parser.add_argument("--seconds", type=float, default=600.0, help="cycles: cap on each of our calls (default 600)")
 	parser.add_argument("--limit", type=int, help="cycles: only the first N corpus cases in name order")
@@ -1585,6 +1622,12 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
 	args = parse(argv)
+	needs = [name for name, _ in STEPS if (not args.only or name in args.only) and name not in GUROBI_FREE_STEPS]
+	if needs and native_build.gurobi_home() is None:
+		raise SystemExit(f"Gurobi was not found (set GUROBI_HOME), and these steps need it: {', '.join(needs)}. "
+			"Without Gurobi, run the steps of our method alone: "
+			"--only build --only check --only components --only components-large --only arithmetic "
+			"--only cycles-constructions --only summary.")
 	if not args.foreground and not args.plan:
 		import jobs
 		return jobs.main(["start", "--name", "paper1-experiments", "--", "paper1-experiments", "--foreground",
@@ -1592,13 +1635,19 @@ def main(argv: Sequence[str] | None = None) -> int:
 	context = Context(args)
 	steps = [(name, function) for name, function in STEPS if not args.only or name in args.only]
 	context.steps = [name for name, _ in steps]
+	context.gurobi = native_build.gurobi_home() is not None
 	if args.plan:
 		print(f"output: {context.out}\nworkers: {context.workers} (cores: {len(context.cores) or 'no pinning'})")
-		print(f"paths-random: {len(path_instances(args.smoke))} instances; vertex-scaling: {len(cycle_instances(args.smoke))}; "
-			f"paths-fine: {len(fine_path_plan(args.smoke))}; vertex-scaling-fine: {len(cycle_instances(args.smoke, True))}; "
-			f"paths-scaling: {len(scaling_plan(args.smoke))}")
+		print(f"Gurobi: {native_build.gurobi_home() or 'not found'}")
+		print("steps, with their time in the run of the paper (revision 9d8a4d5, 8 workers on an Intel Core i9-12900K):")
+		total = 0.0
 		for name, _ in steps:
-			print(f"  {name}{' (done)' if (context.out / name / 'done.json').exists() else ''}")
+			seconds = PAPER_STEP_SECONDS.get(name)
+			total += seconds or 0.0
+			done = " (done)" if (context.out / name / "done.json").exists() else ""
+			print(f"  {name:<24}{format_minutes(seconds) if seconds is not None and not args.smoke else '':>10}{done}")
+		if not args.smoke and total:
+			print(f"  {'total':<24}{format_minutes(total):>10}")
 		return 0
 	context.out.mkdir(parents=True, exist_ok=True)
 	(context.out / "plan.json").write_text(json.dumps({"argv": list(argv or sys.argv[1:]), "git": workspace.git_state(),

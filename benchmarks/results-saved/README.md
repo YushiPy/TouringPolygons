@@ -9,12 +9,12 @@ Pastas com dados:
 | Pasta | Conteúdo |
 |---|---|
 | [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única do artigo 1 submetido (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
-| [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas do Ernesto de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
-| [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas do Ernesto de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
+| [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas de revisão de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
+| [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas de revisão de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
 | [paper1-dantzig-0581235-2026-12-06](paper1-dantzig-0581235-2026-12-06/summary.json) | A grade `scaling-limit` do artigo 1 (`--profile section4-limit`): 18 anéis de 2^18 a 2^23 pontos com k até 16384, uma chamada por instância, limite de 600 s, nosso método contra o Gurobi sem certificação. Tabelas por instância em [`scaling-limit-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-per-instance.csv) e [`scaling-limit-counters-per-instance.csv`](paper1-dantzig-0581235-2026-12-06/scaling-limit-counters-per-instance.csv); resumo [abaixo](#paper1-dantzig-0581235-2026-12-06). |
 | [paper1-dantzig-a4104b7-2026-12-06](paper1-dantzig-a4104b7-2026-12-06/summary.json) | Os 120 anéis da Tabela tab:large do artigo 1 na revisão da nova Seção 4 (`--profile section4-extra`, código de c3d25ba), nos modos exato e tolerante contra o Gurobi. Tabelas por instância em [`cycles-large-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-per-instance.csv) e [`cycles-large-tolerant-per-instance.csv`](paper1-dantzig-a4104b7-2026-12-06/cycles-large-tolerant-per-instance.csv); resumo [abaixo](#paper1-dantzig-a4104b7-2026-12-06). |
-| [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano do Ernesto de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
+| [paper1-dantzig-c3d25ba-2026-12-06](paper1-dantzig-c3d25ba-2026-12-06/summary.json) | A nova Seção 4 do artigo 1 (plano de revisão de 05/12), na dantzig (`--profile section4`): componentes da busca (cortes e passo em forma fechada ligados e desligados), binary64 primeiro contra tudo em racionais, os 1638 ciclos contra o Gurobi nos modos exato e tolerante e uma grade de escala em k e m até 2^21 vértices. Tabelas por instância e regra em [`components-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/components-per-instance.csv), [`arithmetic-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/arithmetic-per-instance.csv) e [`scaling-per-instance.csv`](paper1-dantzig-c3d25ba-2026-12-06/scaling-per-instance.csv); resumo [abaixo](#paper1-dantzig-c3d25ba-2026-12-06). |
 | [paper1-dantzig-e60c30b-2026-11-30](paper1-dantzig-e60c30b-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com a construção exata sem mdcs, as coordenadas racionais em `O(log m)`, a interseção de blocos guiada por binary64 e a bisseção geométrica rumo a uma ponta (e60c30b, branch `deferred-recoveries`); substitui a 2bd9e80 no artigo. Mesmos arquivos; resumo [abaixo](#paper1-dantzig-e60c30b-2026-11-30). |
 | [paper1-dantzig-2bd9e80-2026-11-30](paper1-dantzig-2bd9e80-2026-11-30/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com blocos quase coincidentes na reconstrução e os TPPs ancorados exatos adiados para o fim do Passo 2 (2bd9e80, branch `deferred-recoveries`). Mesmos arquivos; resumo [abaixo](#paper1-dantzig-2bd9e80-2026-11-30). |
 | [paper1-dantzig-50ce2b7-2026-11-29](paper1-dantzig-50ce2b7-2026-11-29/summary.json) | Tudo o que o artigo 1 usa, na dantzig, com o corte em toda ponta (Lema 4.3 sem hipótese de interior) e k = 4 nos anéis intersectantes (50ce2b7); substitui a 51e8790 no artigo. Resumo [abaixo](#paper1-dantzig-50ce2b7-2026-11-29). |
@@ -94,7 +94,7 @@ paths_targets.
 
 ## paper1-dantzig-96fe844-2026-12-10
 
-**Pergunta.** As notas do Ernesto de 09/12 no artigo 1. (A) Comparar as três
+**Pergunta.** As notas de revisão de 09/12 no artigo 1. (A) Comparar as três
 construções do TPP, cada uma no fluxo certificado, em caminhos de polígonos
 disjuntos e intersectantes e nos TPPs com s = t que o método do CTPP resolve;
 se Tan e Jiang fosse bem mais rápida nos intersectantes, refazer os
@@ -169,7 +169,7 @@ polígonos de vértices binary64.
 
 ## paper1-dantzig-014a01b-2026-12-08
 
-**Pergunta.** As notas do Ernesto de 08/12 na Seção 4 do artigo 1: (1) rodar
+**Pergunta.** As notas de revisão de 08/12 na Seção 4 do artigo 1: (1) rodar
 sem limite de tempo as 10 instâncias do primeiro conjunto que, sem os passos
 em forma fechada, não terminaram em 60 s em 9979613; (2) ver se o tempo do
 Algoritmo 3.1 com tolerância ε > 0, sem cortes e sem forma fechada, se
@@ -236,7 +236,7 @@ fora é calculada em binary64. As outras limitações são as de 9979613.
 
 ## paper1-dantzig-9979613-2026-12-07
 
-**Pergunta.** As duas notas do Ernesto na Seção 4 do artigo 1: (1) tirar do
+**Pergunta.** As duas notas de revisão na Seção 4 do artigo 1: (1) tirar do
 código os passos em forma fechada na ponta direita do intervalo (a894978),
 que quebravam a cota de κ = 4 passos em forma fechada entre duas bisseções, e
 refazer a seção sem eles; (2) mostrar como o efeito dos cortes cresce com m,
@@ -365,7 +365,7 @@ de novo.
 
 ## paper1-dantzig-c3d25ba-2026-12-06
 
-**Pergunta.** O plano do Ernesto de 05/12 para a nova Seção 4: o efeito de
+**Pergunta.** O plano de revisão de 05/12 para a nova Seção 4: o efeito de
 cada componente da busca (4.1), o ganho do binary64 primeiro sobre a
 aritmética racional (4.2), o Gurobi nos modos exato e tolerante (4.3) e a
 escala numa grade de k e m (4.4). As chaves e os contadores são só
@@ -2300,7 +2300,7 @@ de forma certificada, sem código novo?
 
 ## sao-paulo-official-mac-2026-10-23
 
-**Pergunta** (Ernesto, 23/10). O tour da instância de São Paulo é ótimo como
+**Pergunta** (revisão, 23/10). O tour da instância de São Paulo é ótimo como
 TSPN, sem ponto inicial?
 
 **Formulação.**
@@ -2348,7 +2348,7 @@ TSPN, sem ponto inicial?
 
 ## sao-paulo-figure-mac-2026-10-23
 
-**Pergunta** (Ernesto, 23/10). O tour da instância de São Paulo é ótimo como
+**Pergunta** (revisão, 23/10). O tour da instância de São Paulo é ótimo como
 TSPN, sem ponto inicial, ou existe outro melhor?
 
 **Formulação.**
@@ -2389,7 +2389,7 @@ TSPN, sem ponto inicial, ou existe outro melhor?
 
 ## no-polish-mac-2026-10-23
 
-**Pergunta** (Ernesto, 23/10). Dá para eliminar os pontos interiores e fechar
+**Pergunta** (revisão, 23/10). Dá para eliminar os pontos interiores e fechar
 as chamadas só com a geometria em precisão dupla?
 
 **Formulação.** Os 60 casos de
@@ -2425,7 +2425,7 @@ passo de [`anchor-step-mac-2026-10-23`](#anchor-step-mac-2026-10-23).
 
 ## anchor-step-mac-2026-10-23
 
-**Pergunta** (Ernesto, 23/10). A bissecção na aresta não gasta chamadas
+**Pergunta** (revisão, 23/10). A bissecção na aresta não gasta chamadas
 demais ao TPP? Por que não Newton?
 
 **Formulação.**

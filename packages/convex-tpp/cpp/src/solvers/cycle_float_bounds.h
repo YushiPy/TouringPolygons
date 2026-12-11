@@ -1,6 +1,6 @@
 #pragma once
 // The proved interval of binary64 cycle proposals, shared by the binary64
-// cycle stage (cycle_float_oracle.cpp) and Algorithm 4.1 with a tolerance
+// cycle stage (cycle_float_oracle.cpp) and Algorithm S4.2 of paper 1 with a tolerance
 // (ConvexCycleDoubleOptions::boundary_search_gap in cycle.cpp).
 #include "tpp/geometry/common.h"
 #include "cycle_execution.h"
@@ -49,7 +49,7 @@ struct CycleBounds {
         return std::max(32*std::numeric_limits<double>::epsilon()*scale,
             max_gap>0?max_gap/(16*double(q.size())):0);
     }
-    // Algorithm 4.1 with a tolerance also builds the duals of coincident
+    // Algorithm S4.2 with a tolerance also builds the duals of coincident
     // blocks by reachability; the branch and bound's stage does not.
     bool block_reachability=false;
     bool prove_proposal(const std::vector<Vector2> &q) {

@@ -39,7 +39,7 @@ inline ConvexRationalPolygon anchored_rational_contacts(const ConvexRationalPoin
 }
 }
 namespace {
-// Experiments of paper 1 (Section 4.1): the two components of the boundary
+// Experiments of paper 1 (Section 4.3): the two components of the boundary
 // search can be switched off, and its pieces and piece ends are counted. The
 // public solvers set the switches from their options and copy the counters
 // into their results (one solve at a time per thread). Defaults change nothing.
@@ -93,7 +93,7 @@ void retain_exact_bound(ConvexCycleDoubleResult &result,
 // The edge searches make at most this many closed-form probes in a row before a
 // round of bisection (a midpoint and a simplest rational). Each round halves the
 // bracket, so a piece takes O(1+log Q) probes, Q the smallest denominator of a
-// rational minimizer (paper 1, Theorem 4.1), whatever the number of descriptors
+// rational minimizer (paper 1, Theorem S3.1), whatever the number of descriptors
 // the closed-form step meets. On the 1638 cycles of paper 1 no search made more
 // than two in a row, so the cap changes none of those runs.
 constexpr std::size_t kClosedFormRun=4;
@@ -174,7 +174,7 @@ void search_cycle(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &poly
         else return search_instrument.closed_form&&!q.empty()&&step(j,q,next);
     };
     search_instrument.pieces+=m;search_instrument.piece_ends+=m;
-    // Subgradient cuts (paper 1, Lemma 4.3): the anchored route at x has
+    // Subgradient cuts (paper 1, Lemma 3.3): the anchored route at x has
     // nonzero segments at x, because the polygons are disjoint, and
     // g = u_in - u_out is a subgradient of F_i at x, so every minimizer y has
     // g.(y-x) <= 0. An edge whose two ends lie strictly beyond is discarded,
@@ -317,7 +317,7 @@ bool close_descriptor(const Regions &polygons,std::vector<int> feature,std::vect
 // reflecting on it. The descriptor is closed with the anchor straight, and
 // the anchor is placed where the segment between its neighbours crosses edge
 // j; *t receives that parameter. This is where an eligible polygon's
-// boundary optimum lies when the optimal cycle enters the polygon (Lemma 4.1).
+// boundary optimum lies when the optimal cycle enters the polygon (Lemma 3.1).
 template<class S,class Regions>
 bool close_straight(const Regions &polygons,std::vector<int> feature,std::vector<ConvexArithmeticPoint<S>> &q,
         std::size_t anchor,std::size_t j,bool pivots,S *t=nullptr) {
@@ -357,7 +357,7 @@ bool block_descriptor(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &
     catch(const std::runtime_error &){return false;}
     return feature!=before;
 }
-// Step 2 of Algorithm 4.1: a binary64 candidate, read as binary rationals, is
+// Step 2.2 of Algorithm S4.2: a binary64 candidate, read as binary rationals, is
 // rebuilt from its descriptor by unfolding (the closed-form step of the
 // rational search) and certified exactly, each descriptor once per anchor.
 // The anchor's feature is the given one (a reflection on the probed edge, or
@@ -497,7 +497,7 @@ struct ClosedFormFixedPoint {
     }
 };
 // The double contacts themselves passed the exact certificate.
-// Algorithm 4.1 with a tolerance (ConvexCycleDoubleOptions::boundary_search_gap):
+// Algorithm S4.2 with a tolerance, Step 2.1 (ConvexCycleDoubleOptions::boundary_search_gap):
 // U - L <= gap, with the sum L + gap rounded down so that rounding never
 // accepts a larger gap.
 bool certificate_closes_gap(const ConvexCycleCertificateResult &c,double gap) {
@@ -514,7 +514,7 @@ void record_exact_contacts(ConvexCycleDoubleResult &result) {
 
 // The rational search for disjoint polygons, after the feature sweeps when
 // refine is true (the public solver) and without them when false (Step 3 of
-// Algorithm 4.1).
+// Algorithm S4.2).
 ConvexCycleResult solve_cycle_disjoint_rational(const ConvexRationalPolygons &input,bool refine) {
     ConvexCycleResult result;
     if (input.size() < 2) return result;
@@ -690,7 +690,7 @@ ConvexCycleDoubleResult solve_cycle_disjoint_double(ConvexCycleDoubleResult &res
         remaining.push_back(polygons[(result.anchor_polygon+j)%k]);
         remaining_input.emplace_back();for(const auto &v:remaining.back())remaining_input.back().push_back(v.external());
     }
-    // refine_contacts=false with rational recovery: Algorithm 4.1 of paper 1,
+    // refine_contacts=false with rational recovery: Algorithm S4.2 of paper 1,
     // with one prepared geometry for its exact certificates.
     const bool method=!options.refine_contacts&&options.recover_arithmetic_failures;
     std::optional<ConvexCycleCertificateGeometry> prepared;
@@ -726,7 +726,7 @@ ConvexCycleDoubleResult solve_cycle_disjoint_double(ConvexCycleDoubleResult &res
     auto solved=[&]{return result.status==ConvexCycleStatus::Optimal||result.status==ConvexCycleStatus::CertifiedBound||
                            result.status==ConvexCycleStatus::GapClosed||!result.exact_contacts.empty();};
     const bool gap_search=method&&options.boundary_search_gap&&options.max_gap>0;
-    // Algorithm 4.1 with a tolerance: accept a binary64 candidate whose
+    // Algorithm S4.2 with a tolerance (Step 2.1): accept a binary64 candidate whose
     // certificate closes the gap, before any exact rebuild.
     auto gap_closes=[&](const DPolygon &q) {
         if(!gap_search)return false;
@@ -745,7 +745,7 @@ ConvexCycleDoubleResult solve_cycle_disjoint_double(ConvexCycleDoubleResult &res
         detail::cycle_checkpoint();
         detail::CyclePhaseScope recovery(detail::CyclePhase::RationalRecovery);
         ++result.rational_cycle_recoveries;
-        // Step 3 of Algorithm 4.1 runs the rational search without sweeps.
+        // Step 3 of Algorithm S4.2 runs the rational search without sweeps.
         const auto recovered=solve_cycle_disjoint_rational(normalized,options.refine_contacts);
         if(method) {
             result.rational_anchored_solves+=recovered.anchored_solves;
@@ -848,7 +848,7 @@ ConvexCycleDoubleResult solve_cycle_disjoint_double(ConvexCycleDoubleResult &res
             const auto path=[&] {
                 try {
                     if(!method)return detail::DisjointArithmetic<double>::Solver(point,point,remaining).solve(true);
-                    // Algorithm 4.1: the binary64 construction of the TPP flow.
+                    // Algorithm S4.2: the binary64 construction of the TPP flow.
                     const auto chain=detail::double_candidate_chain(point.external(),point.external(),remaining_input);
                     if(chain.size()!=k+1)throw std::runtime_error("Incomplete binary64 anchored chain");
                     detail::DisjointArithmetic<double>::Result converted;
@@ -1007,7 +1007,7 @@ bool meets_interior(const std::vector<Vector2> &p,const std::vector<Vector2> &q)
 } // namespace
 
 namespace detail {
-// The one boundary that Algorithm 4.1 searches for polygons that are not
+// The one boundary that Algorithm 3.1 (Step 1) searches for polygons that are not
 // pairwise disjoint (ConvexCycleAnchorChoice), or none: every boundary.
 // Eligibility is exact; the order among eligible polygons is a heuristic.
 std::optional<size_t> eligible_anchor(const std::vector<std::vector<Vector2>> &p,ConvexCycleAnchorChoice choice) {
@@ -1016,7 +1016,7 @@ std::optional<size_t> eligible_anchor(const std::vector<std::vector<Vector2>> &p
     std::optional<size_t> best;
     for(size_t i=0;i<k;++i) {
         if(p[i].size()<2)continue; // a point region is searched alone already
-        // Eligible (Lemma 4.1): one cyclic neighbour misses int(P_i). A link
+        // Eligible (Lemma 3.1): one cyclic neighbour misses int(P_i). A link
         // from that neighbour's visit point to an interior visit point of P_i
         // crosses the boundary, and visiting P_i there is no longer.
         if(meets_interior(p[i],p[(i+k-1)%k])&&meets_interior(p[i],p[(i+1)%k]))continue;
@@ -1140,9 +1140,9 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
     std::optional<size_t> point;
     for(size_t i=0;i<k&&!point;++i)if(p[i].size()==1)point=i;
     // With an eligible polygon (only), its boundary alone is searched
-    // (Lemma 4.1); otherwise every boundary. first_pass: first one anchored
+    // (Lemma 3.1); otherwise every boundary. first_pass: first one anchored
     // TPP at a vertex of every boundary, which seeds the contact refinement
-    // (refine_contacts); Algorithm 4.1 alone has no use for it.
+    // (refine_contacts); Algorithm S4.2 alone has no use for it.
     std::vector<size_t> order,searched;
     if(point)order.push_back(*point);
     else if(only&&!first_pass)order.push_back(*only);
@@ -1363,7 +1363,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             const auto b=piece_before(v),a=piece_after(v);
             return (b&&alive[*b])||(a&&alive[*a]);
         };
-        // Subgradient cuts (paper 1, Lemma 4.3): with u_in and u_out the
+        // Subgradient cuts (paper 1, Lemma 3.3): with u_in and u_out the
         // last nonzero segment before the anchor x and the first one after it,
         // u_in - u_out is a subgradient of F_i at x whenever F_i(x) > 0 (drop
         // the polygons visited at x at both ends: the shorter TPP bounds F_i
@@ -1501,7 +1501,7 @@ ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const Conve
         auto feature=contact_features<R>(p,q);feature[anchor]=int(2*j+1);
         const auto a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
         if(!refine) {
-            // Without sweeps (Step 3 of Algorithm 4.1), a block of coincident
+            // Without sweeps (Step 3 of Algorithm S4.2), a block of coincident
             // visit points also goes to the certificate with its block
             // descriptor, which can pin it where two edges cross. Only the
             // per-polygon descriptor proposes the next probe: its proposal
@@ -1597,7 +1597,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             if(options.interval_certificate)prepared.emplace(input,true);
         }
     } catch(const std::invalid_argument &error){result.diagnostic=error.what();return result;}
-    // refine_contacts=false with rational recovery: Algorithm 4.1 of paper 1,
+    // refine_contacts=false with rational recovery: Algorithm S4.2 of paper 1,
     // with one prepared geometry for its exact certificates.
     const bool method=!options.refine_contacts&&options.recover_arithmetic_failures;
     if(method&&!options.proposal_only)try {
@@ -1642,7 +1642,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
         const auto &proposal=result.contacts.empty()?options.initial_contacts:result.contacts;
         for(const auto &q:proposal)warm.emplace_back(q);
         ConvexCycleResult recovered;
-        // Step 3 of Algorithm 4.1 runs the rational search without sweeps.
+        // Step 3 of Algorithm S4.2 runs the rational search without sweeps.
         auto count=[&] {
             if(!method)return;
             result.rational_anchored_solves+=recovered.anchored_solves;
@@ -1744,7 +1744,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                                result.status==ConvexCycleStatus::CertifiedBound||result.status==ConvexCycleStatus::GapClosed||
                                !result.exact_contacts.empty();};
         const bool gap_search=method&&options.boundary_search_gap&&options.max_gap>0;
-        // Algorithm 4.1 with a tolerance: accept a binary64 candidate whose
+        // Algorithm S4.2 with a tolerance (Step 2.1): accept a binary64 candidate whose
         // certificate closes the gap, before any exact rebuild.
         auto gap_closes=[&](const Kernel::Polygon &q) {
             if(!gap_search)return false;
@@ -1873,7 +1873,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                 const auto path=[&] {
                     try {
                         if(!method)return detail::solve_intersecting_map_contacts_unchecked_double(x.external(),x.external(),remaining,false);
-                        // Algorithm 4.1: the binary64 construction of the TPP flow.
+                        // Algorithm S4.2: the binary64 construction of the TPP flow.
                         auto &bends=bends_at[{anchor,{x.external().x,x.external().y}}];
                         bends.first=first;bends.last=last;bends.steps.clear();
                         auto chain=detail::double_candidate_chain(x.external(),x.external(),remaining,&bends.steps);
@@ -1911,7 +1911,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
                 // the route through the nearest other visit points bounds F
                 // from above near x and touches it at x, and F is
                 // differentiable there with gradient u_in - u_out (the
-                // argument of Lemma 4.2 in the plane).
+                // argument of Lemma 3.2 in the plane).
                 bool candidate=false;
                 for(size_t i=0;i<k&&!candidate;++i) {
                     if(i==anchor||!Kernel::inside(x,p[i]))continue;
@@ -1943,7 +1943,7 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             return q;
         };
         auto restricted=[&](size_t anchor,const Kernel::Polygon &q,const Kernel::P &a,const Kernel::P &b) {
-            // Binary64 contacts rarely pass an exact test; Algorithm 4.1
+            // Binary64 contacts rarely pass an exact test; Algorithm S4.2
             // decides a piece by the derivative signs at its ends.
             if(method)return false;
             auto regions=input;regions[anchor]={a.external(),b.external()};
@@ -2093,12 +2093,13 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
 } // namespace
 
 namespace {
-// Algorithm 4.1 with a tolerance, in binary64 first (boundary_search_gap). The
+// Algorithm S4.2 with a tolerance, in binary64 first (Step 2.1, boundary_search_gap). The
 // regions are normalized in binary64 with proved signs, as the binary64 stage
 // does; the search is Step 2's (the binary64 TPP construction for each
 // anchored cycle, closed-form steps, bisection; one boundary when the regions
 // are proved pairwise apart, every boundary otherwise); and every candidate's
-// bounds are proved by directed rounding (detail::CycleBounds). The candidates
+// bounds are proved in interval arithmetic, each operation rounded to nearest
+// and widened outward by one ulp (detail::CycleBounds). The candidates
 // are those the exact path would certify (vertex candidates, and closed-form
 // steps with the descriptors of DescriptorRebuilds) and the bisection probes
 // that shorten the best anchored cycle; the duals of coincident blocks come
@@ -2327,7 +2328,7 @@ ConvexCycleDoubleResult tpp_convex_solve_cycle_double(const std::vector<std::vec
     double float_lower=0;
     const bool boundary_gap=options.boundary_search_gap&&!options.refine_contacts&&options.recover_arithmetic_failures;
     if(options.max_gap>0&&boundary_gap) {
-        // Algorithm 4.1 in binary64 first; the exact path below only when it
+        // Algorithm S4.2 in binary64 first (Step 2.1); the exact path below only when it
         // ends open, keeping the work counted.
         ConvexCycleDoubleResult fast;
         if(float_first_boundary_search(fast,input,options))return fast;

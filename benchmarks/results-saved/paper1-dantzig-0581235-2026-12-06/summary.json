@@ -108,7 +108,7 @@
   ],
   "cxx_flags_release": "-O3 -DNDEBUG",
   "cxx_standard": "26",
-  "boost_include": "/home/gabrielushijima/TouringPolygons/.cache/deps/boost/boost_1_86_0",
+  "boost_include": "<repo>/.cache/deps/boost/boost_1_86_0",
   "gmp_library": "/usr/lib/x86_64-linux-gnu/libgmp.so",
   "gmp_include": "/usr/include/x86_64-linux-gnu",
   "gmp_version": "6.3.0",

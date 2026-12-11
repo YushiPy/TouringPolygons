@@ -124,8 +124,8 @@ On macOS it uses Homebrew when present; without it, our solver is skipped,
 because it needs `libomp`. When Node.js is present, it also sets up the
 dashboard and the Chromium used by the browser tests.
 
-`sanity_check` builds the solvers and runs the tests in about a minute once the
-build exists. To check an already prepared checkout without trying to install
+`sanity_check` builds the solvers and runs the tests in about 7 minutes once
+the build exists (most of it in the cycle solver tests). To check an already prepared checkout without trying to install
 packages, or to include the generated stress suites (about 25 more minutes):
 
 ```bash
@@ -168,10 +168,21 @@ compact outputs are in
 
 **Requirements.** Linux on x86-64 (macOS also works, but its times are not
 comparable); GCC 13 or later in C++23 mode (the paper used GCC 14.2 in C++26
-mode); CMake; and Gurobi 13 with a license for the user who runs it, found
-through `GUROBI_HOME` or a standard install under `/opt`. GMP, the Boost headers
-and the Python environment are installed without administrator rights by
-`./scripts/install_dependencies.sh`.
+mode); CMake; and, for the comparison with Gurobi and the paths of the
+supplement, Gurobi 13 with a license for the user who runs it, found through
+`GUROBI_HOME` or a standard install under `/opt`. GMP, the Boost headers and
+the Python environment are installed without administrator rights by
+`./scripts/install_dependencies.sh`. The 558 instances of the first set come
+from the archive of Fekete et al. in the submodule `third_party/tspn-socg`,
+checked against its SHA-256.
+
+The tag `ctpp-paper` is the code of the run. The main branch adds what this
+guide describes after it: the steps of our method alone run without Gurobi,
+`--plan` prints the expected time of each step, the summary records the
+Gurobi version, and the per-instance files of `components`, `arithmetic` and
+`cycles-constructions` also have the columns `exact_lower` and `exact_upper`.
+None of these changes the computation, so either revision reproduces the
+numbers.
 
 **Run.**
 
@@ -185,8 +196,16 @@ python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8
 python3 benchmarks/tpp.py jobs log paper1-experiments --follow
 ```
 
-`--plan` lists the steps, sizes and output folder without running anything,
-and `--smoke` runs every step on small sizes in under a minute. The run is a
+`--plan` lists the steps, the output folder and, on the main branch, the time
+of each step in the paper's run, without running anything; `--smoke` runs
+every step on small sizes in under a minute. Without Gurobi, the steps of our
+method alone still run:
+
+```bash
+python3 benchmarks/tpp.py paper1-experiments --only build --only check --only components \
+  --only components-large --only arithmetic --only cycles-constructions --only summary
+```
+ The run is a
 detached job that survives the end of an SSH session; running the command again
 resumes it, skipping the steps already done. Timing steps use one process per
 physical core, pinned to it on Linux, so `--workers` should not exceed the
@@ -206,7 +225,9 @@ between the two machines, and so did the shares of its solutions below our
 proved lower bound or with points outside the polygons (49.1% and 76.3% on the
 paper's machine, 48.0% and 76.6% on the other). Times, and therefore the time
 ratios, change from machine to machine; they changed by up to about 40%, with
-the same conclusions.
+the same conclusions. On macOS, with Apple's Clang, the bounds and lengths are
+the same, but a diagnostic counter can differ: the number of boundary pieces
+(`pieces`) of one cycle of the smoke run differs from the Linux build.
 
 **Where each result comes from.** Files of `saved/`, one row per instance (the
 times are medians of three repetitions):
@@ -220,6 +241,22 @@ times are medians of three repetitions):
 | Supplement, Section S5, Figure S10 and paths against Gurobi | `paths-random` | `summary.json` (`paths_random`), `paths-random-per-instance.csv` | `certified_ms`, `gurobi_ms`, `closed_by`, `gurobi_minus_L_rel` |
 | Supplement, Section S5, constructions alone | `paths-fine`, `paths-rational` | `summary.json` (`paths_fine`, `paths_rational`), `paths-fine-per-instance.csv` | `lazy_ms`, `eager_ms`, `tan_jiang_ms`, `lazy_cones` |
 | Supplement, Table S1 (constructions of the TPP) | `paths-proposals`, `paths-anchored`, `cycles-constructions` | `summary.json` (`paths_proposals`, `paths_anchored`), `cycles-constructions-per-instance.csv` | `rule` (`eligible`, `eligible-eager`, `eligible-tanjiang`, `eligible-tjint`), `ms` |
+
+The data of Figure S10 (as MetaPost paths, the format of the paper's figure
+sources, which are not in this repository) come from a run's `summary.json`:
+
+```bash
+python3 benchmarks/tpp.py paper1-figure-data --output data-paths.mp
+```
+
+To run the paper's method on other instances, `tpp-convex-cycle-sequences
+INPUT.json REPETITIONS SECONDS solo` (built by the `build` step) reads
+`{"instances": [{"name": "a", "polygons": [[[x, y], ...], ...]}]}`, convex
+polygons in the order of the tour, and prints one JSON line per instance with
+the status, the bounds and the counters. From C++, `tpp::tpp_convex_cycle_paper_options(tolerance)`
+in `packages/convex-tpp/cpp/include/tpp/convex/cycle.h` gives the options of
+`tpp_convex_solve_cycle_double` that the experiments use (tolerance 0 for the
+exact mode).
 
 Two definitions are needed to read these files:
 

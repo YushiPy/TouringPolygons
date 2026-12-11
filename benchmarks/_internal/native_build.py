@@ -30,7 +30,7 @@ DEPS_ROOT = ROOT / ".cache/deps"
 CONFIG_FILE = ".tpp-build-config.json"
 TOOL_PACKAGES = {"nonconvex-tpp": "tpp-", "convex-tpp": "tpp-convex-"}
 GUROBI_ONLY_TOOLS = {"tpp-convex-cycle-benchmark", "tpp-convex-gurobi-fallback-audit", "tpp-convex-vertex-scaling",
-	"tpp-convex-path-benchmark", "tpp-convex-cycle-sequences"}
+	"tpp-convex-path-benchmark"}
 
 # Pinned header-only releases used when the machine has no installed copy.
 HEADER_DEPENDENCIES = {
@@ -250,6 +250,10 @@ def configuration(*, gurobi: bool, toolchain: dict[str, str] | None = None, requ
 		# run ("No rule to make target"), so a new src/main-*.cpp must
 		# reconfigure the build directory.
 		"tools": sorted(available_tools()),
+		# Without Gurobi, CMake leaves these targets out; when the set changes
+		# (a tool that no longer needs Gurobi), the directory must reconfigure
+		# for the same reason.
+		"gurobi_only": sorted(GUROBI_ONLY_TOOLS),
 	}
 
 

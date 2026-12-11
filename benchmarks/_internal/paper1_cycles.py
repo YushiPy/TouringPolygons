@@ -1,5 +1,6 @@
-"""Paper 1, Section 7.2: cycles through random sequences of polygons, by the
-boundary-anchor method (Algorithm 4.1, no sweeps) against Gurobi's SOCP.
+"""Paper 1 (the CTPP), Section 4: cycles through random sequences of polygons,
+by the boundary-anchor method (Algorithm S4.2 of the supplement, no sweeps)
+against Gurobi's SOCP.
 
     python3 benchmarks/tpp.py paper1-cycles                 # starts a detached job
     python3 benchmarks/tpp.py paper1-cycles --plan          # sizes and output, nothing run
@@ -119,11 +120,12 @@ def power_state() -> str | None:
 		return None
 
 
-def build_environment() -> dict:
+def build_environment(gurobi: bool = True) -> dict:
 	"""What the paper states about the build and the machine (paper 1, start of
-	Section 4): compiler and its version, release flags, GMP and Boost, from the
-	CMake cache of the Gurobi build, and the distribution and maximum clock."""
-	cache = native_build.build_directory(gurobi=True) / "CMakeCache.txt"
+	Section 4): compiler and its version, release flags, GMP, Boost and Gurobi,
+	from the CMake cache of the build (the Gurobi build when there is one), and
+	the distribution and maximum clock."""
+	cache = native_build.build_directory(gurobi=gurobi) / "CMakeCache.txt"
 	values: dict = {}
 	if cache.exists():
 		for line in cache.read_text(errors="replace").splitlines():
@@ -146,6 +148,7 @@ def build_environment() -> dict:
 		parts = [next((line.split()[-1] for line in text.splitlines() if line.startswith(f"#define {name} ")), "?")
 			for name in ("__GNU_MP_VERSION", "__GNU_MP_VERSION_MINOR", "__GNU_MP_VERSION_PATCHLEVEL")]
 		out["gmp_version"] = ".".join(parts)
+	out["gurobi_version"] = gurobi_version(values.get("GUROBI_HOME") or native_build.gurobi_home()) if gurobi else None
 	release = Path("/etc/os-release")
 	if release.exists():
 		out["os"] = next((line.split("=", 1)[1].strip('"') for line in release.read_text().splitlines()
@@ -153,7 +156,21 @@ def build_environment() -> dict:
 	lscpu = run(["lscpu"])
 	if lscpu:
 		out["cpu_max_mhz"] = next((line.split(":", 1)[1].strip() for line in lscpu.splitlines() if "max MHz" in line), None)
-	return out
+	# Paths inside the checkout (the fetched Boost headers, for example) are
+	# written relative to it, so that saved summaries carry no home directory.
+	root = str(Path(__file__).resolve().parents[2])
+	return {key: value.replace(root, "<repo>") if isinstance(value, str) else value for key, value in out.items()}
+
+
+def gurobi_version(home) -> str | None:
+	"""Major.minor.technical, from gurobi_c.h of the installation the tools link."""
+	header = Path(home or "/nonexistent") / "include" / "gurobi_c.h"
+	if not header.exists():
+		return None
+	text = header.read_text(errors="replace")
+	parts = [next((line.split()[2] for line in text.splitlines() if line.startswith(f"#define {name} ")), "?")
+		for name in ("GRB_VERSION_MAJOR", "GRB_VERSION_MINOR", "GRB_VERSION_TECHNICAL")]
+	return ".".join(parts)
 
 
 def step_build(context: Context) -> dict:
@@ -177,8 +194,8 @@ LARGE_SEEDS = 3
 
 
 def large_cycle_instances(smoke: bool) -> list[dict]:
-	"""Cycles through polygons with many vertices (paper 1, Section 5.2, the
-	referee's request R5c): the polygons of paths-fine (hulls of m points on an
+	"""Cycles through polygons with many vertices (paper 1, Section 4, the
+	second set of instances): the polygons of paths-fine (hulls of m points on an
 	ellipse, grid 2^-30) on a ring in cyclic order, consecutive centers 2.4 apart
 	(disjoint, no radial shift) or 1.1 apart with a radial shift in [-0.3, 0.3]
 	(intersecting). No ring with k = 4 to 64 has a common point (checked 28/11;
@@ -210,7 +227,7 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 		repetitions: int | None = None) -> dict:
 	"""config exact: gap zero (the paper's runs). tolerant: gap 1e-6 times the
 	perimeter of the cycle through the polygons' vertex means, Gurobi's default
-	scale, with Algorithm 4.1 in binary64 first (tpp-convex-cycle-sequences
+	scale, with Algorithm S4.2 in binary64 first (tpp-convex-cycle-sequences
 	CONFIG); same instances and protocol."""
 	directory = context.step_dir(step)
 	if instances is None:
@@ -237,7 +254,7 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 
 
 # ----------------------------------------------------- paper 1, Section 4 (06/12)
-# Ernesto's plan of 05/12: the components of the search (4.1), floating point
+# The review plan of 05/12: the components of the search (4.1), floating point
 # against rational arithmetic (4.2), Gurobi (4.3, the cycles steps) and a grid
 # in n and k (4.4). Every step uses the same tool, protocol and machine.
 
@@ -249,7 +266,7 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 COMPONENT_RULES = "eligible,eligible-nocuts,eligible-noclosed"
 ARITHMETIC_RULES = "eligible,eligible-rational"
 COMPONENT_SECONDS = 4 * 3600.0
-# How the effect of the cuts grows with m (Ernesto's note in Section 4.2,
+# How the effect of the cuts grows with m (review note in Section 4.2 of the 06/12 draft, now 4.3,
 # 06/12): the rings with m = 4096, with and without the cuts, under a cap far
 # above what any call needs, so that every call finishes.
 COMPONENT_LARGE_RULES = "eligible,eligible-nocuts"
@@ -316,7 +333,7 @@ def step_components_large(context: Context) -> dict:
 
 
 # The ten corpus cycles that the configuration without the closed-form steps
-# did not solve within 60 s (run dantzig-9979613): Ernesto's note of 08/12 asks
+# did not solve within 60 s (run dantzig-9979613): review note of 08/12 asks
 # for them without a time limit. Each ends in Step 3 (rational bisection); on
 # the Mac the first took 77 s. The cap only guards against a hang.
 NOCLOSED_UNSOLVED = ("bangkok_n010_seed1279-k8", "berlin_n010_seed1797-k4", "chicago_n005_seed9203-k4",
@@ -337,7 +354,7 @@ def step_components_noclosed(context: Context) -> dict:
 		anchor="eligible-noclosed", seconds=NOCLOSED_SECONDS)
 
 
-# Section 4.4 of 08/12 (Ernesto's note): does the time approach the bound of
+# Section 4.4 of the 08/12 draft (review note; Scalability, removed): does the time approach the bound of
 # Corollary cor:cost when the cuts and the closed-form steps are off? The
 # rings of the second set with m <= 4096 (k = 4 to 64, three seeds, both
 # families), Algorithm 3.1 with a tolerance eps > 0 as in the corollary
@@ -357,7 +374,7 @@ def step_bound_grid(context: Context) -> dict:
 		anchor=BOUND_RULES, seconds=BOUND_SECONDS)
 
 
-# Ernesto's note of 09/12 on Section 4.4: on the rings, Gurobi's objective
+# Review note of 09/12 on Section 4.4: on the rings, Gurobi's objective
 # never fell below the optimum and no visit point was outside its polygon,
 # whereas on the first set both happened in about half and three quarters of
 # the calls. Hypothesis (1), scale: the first set has coordinates above 1e5 and
@@ -389,7 +406,7 @@ def step_cycles_factors(context: Context) -> dict:
 	return step_cycles(context, "cycles-factors", "uncertified", instances=rings + shuffled, repetitions=1)
 
 
-# Ernesto's note of 09/12 on the construction of the TPP: the method for the
+# Review note of 09/12 on the construction of the TPP: the method for the
 # CTPP with each construction of the maps of its anchored TPPs (binary64 and
 # the rational recoveries on intersecting polygons): ours, every cone first
 # (Dror et al.), Tan and Jiang's, and ours on disjoint polygons with Tan and
@@ -429,11 +446,11 @@ def scaling_limit_instances(smoke: bool) -> list[dict]:
 
 
 def step_scaling_limit(context: Context) -> dict:
-	"""4.4 continued: where the method stops solving within the cap, with Gurobi
+	"""Section 4.4 of the 08/12 draft (Scalability, not in the submitted paper), continued: where the method stops solving within the cap, with Gurobi
 	under the same cap; one seed, one repetition, one process at a time (the
 	instances of 2^23 points take tens of gigabytes with Gurobi; four at once
 	were killed by the system on dantzig, run dantzig-a4104b7). Gurobi's points
-	are not certified ("uncertified"): Section 4.4 compares the two solvers'
+	are not certified ("uncertified"): that section compared the two solvers'
 	times only, and certifying took 1000 s at k = 4096."""
 	workers = context.workers
 	context.workers = min(workers, SCALING_LIMIT_WORKERS)
@@ -450,20 +467,27 @@ RULE_FIELDS = ("anchored", "probes", "closed_form", "pieces", "pieces_cut", "pie
 
 def write_rules_per_instance(out: Path, step: str, target: Path) -> int:
 	"""One row per instance and rule: median time over the repetitions, the
-	status and the counters of the first repetition."""
+	status and the counters of the first repetition, and the bounds of the exact
+	certificate (binary64 roundings of its lower and upper bounds, empty when
+	the call did not return exact contacts), so that the lengths of the rules
+	can be compared from this file alone."""
 	import csv
 	by: dict = {}
 	for row in paper1.jsonl(sorted((out / step / "results").glob("*.jsonl"))):
 		by.setdefault((row["name"], row.get("anchor_rule", "eligible")), []).append(row)
 	with target.open("w", newline="") as file:
 		writer = csv.writer(file, lineterminator="\n")
-		writer.writerow(["name", "k", "n", "largest", "rule", "ms", "status", "step", "exact", *RULE_FIELDS])
+		writer.writerow(["name", "k", "n", "largest", "rule", "ms", "status", "step", "exact", *RULE_FIELDS,
+			"exact_lower", "exact_upper"])
 		for (name, rule) in sorted(by):
 			reps = by[(name, rule)]
 			ours = reps[0]["ours"]
 			writer.writerow([name, reps[0]["k"], reps[0]["vertices"], reps[0]["largest"], rule,
 				f"{paper1.median(row['ours']['mean'] for row in reps) * 1e3:.6g}", STATUS.get(ours["status"], ours["status"]),
-				ours.get("step"), ours.get("exact"), *(ours.get(field, "") for field in RULE_FIELDS)])
+				ours.get("step"), ours.get("exact"), *(ours.get(field, "") for field in RULE_FIELDS),
+				# The rational implementation reports its exact bounds as lower and upper.
+				*(paper1.number(ours.get(f"exact_{bound}", ours.get(bound)) if ours.get("exact") else None, 17)
+					for bound in ("lower", "upper"))])
 	return len(by)
 
 
@@ -776,9 +800,9 @@ def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 	parser.add_argument("--seconds", type=float, default=600.0, help="cap on each of our calls (default 600)")
 	parser.add_argument("--output", help="output directory (default: workspace/experiments/paper1-cycles/<host>-<commit>)")
 	parser.add_argument("--foreground", action="store_true", help="run here instead of starting a detached job")
-	parser.add_argument("--archive", help="the 558-case archive (default: Fekete's upstream checkout, from fekete-setup)")
+	parser.add_argument("--archive", help="the 558-case archive (default: the copy in third_party/tspn-socg, else the upstream checkout of fekete-setup)")
 	parser.add_argument("--tolerant", action="store_true", help="also run the tolerant mode (step cycles-tolerant)")
-	parser.add_argument("--anchor", help="anchor rules of Algorithm 4.1, comma-separated, alternated per cycle in one "
+	parser.add_argument("--anchor", help="anchor rules of Algorithm 3.1 (Step 1), comma-separated, alternated per cycle in one "
 		"process (tpp-convex-cycle-sequences ANCHOR: eligible, the default, or every, with -peredge and -reflect), e.g. every-peredge-reflect,eligible; the summary compares them with the first")
 	return parser.parse_args(argv)
 

@@ -816,6 +816,10 @@ path runs, no call reached a probe either way. `ConvexCycleResult` counts
 
 ## The boundary-anchor method alone (paper 1, Algorithm 4.1; 2026-11-06)
 
+Algorithm 4.1 of the 2026-11 draft is Algorithm S4.2 of the submitted
+paper's supplement (Algorithm 3.1 run in binary64 first); its Steps 1 to 3
+keep their numbers.
+
 `tpp_convex_solve_cycle_double` (and `..._disjoint_double`) with
 `refine_contacts=false` and `recover_arithmetic_failures=true` (the default)
 runs the method of paper 1 without any feature sweep, in either arithmetic.
@@ -827,7 +831,7 @@ runs the method of paper 1 without any feature sweep, in either arithmetic.
    2026-11-26 (`anchor_choice=FewestVertices`, the default), the boundary of
    the eligible polygon with fewest vertices, split at the other boundaries
    (`search_intersecting_boundaries`): P_i is eligible when P_{i-1} or
-   P_{i+1} misses int(P_i), and then (Lemma 4.1) the segment from that
+   P_{i+1} misses int(P_i), and then (Lemma 3.1) the segment from that
    neighbour's visit point to an interior visit point crosses ∂P_i, where the
    visit is no longer. Every boundary only when no polygon is eligible
    (`EveryBoundary` keeps the earlier search). The closed-form step also tries
@@ -1121,7 +1125,7 @@ quadratic in `m`. Four changes remove both costs. None of them changes what is
 accepted: every cycle still passes the exact certificate.
 
 1. **Subgradient cuts** (`search_cycle` and `search_intersecting_boundaries`,
-   both arithmetics; paper 1, Lemma 4.3). Let `x` be an anchor with
+   both arithmetics; paper 1, Lemma 3.3). Let `x` be an anchor with
    `F_i(x) > 0`, and `u_in`, `u_out` the unit vectors of the last nonzero
    segment of its anchored route, which ends at `x`, and of the first, which
    starts at `x`. Then `g = u_in - u_out` is a subgradient of `F_i` at `x`.
@@ -1129,7 +1133,7 @@ accepted: every cycle still passes the exact certificate.
    nonzero segment and after its last one. The TPP `G` through the others
    satisfies `G <= F_i` everywhere and `G(x) = F_i(x)`, its route at `x` has
    nonzero first and last segments, and the optimality conditions (Lemma 2.1)
-   with the dual bound (Lemma 3.1) at both endpoints give
+   with the dual bound (Lemma 2.2) at both endpoints give
    `G(y) >= G(x) + g.(y-x)`. So every minimizer `y` has `g.(y-x) <= 0`. A
    piece whose two ends lie strictly beyond that line holds no minimizer and is
    discarded; the side test is `direction_support_sign`, exact without square
@@ -1373,7 +1377,7 @@ at most `32 Lambda^10`, a pin (vertex or crossing of two edge lines) at most
 `k` reflections, unfolded pins and the pinless map have size at most
 `Psi=(96 Lambda^12)^(k+1)`, and clearing denominators in the two formulas
 gives `Q <= 128 Lambda^8 Psi^3 <= (96 Lambda^12)^(3k+5)`. So a piece takes
-`O(k log Lambda)` probes (paper 1, Corollary 4.1). With rational arithmetic the
+`O(k log Lambda)` probes (paper 1, Corollary S3.2). With rational arithmetic the
 boundary reduction thus terminates, under the existing exact fixed-source
 map contract. `OracleFailure` reports a violated construction/certification
 contract; intersections are no longer skipped because of an incomplete zero
@@ -1392,7 +1396,8 @@ at the request of the paper's coauthor. The exact search is again: at most
 
 **Real input with a tolerance (2026-12-08).** `boundary_search_width = eps`
 (with `boundary_search_gap`) runs paper 1's Algorithm 3.1 with a tolerance, as
-Corollary cor:cost bounds it, for the experiment of its Section 4.4. The
+Corollary 3.5 bounds it, for an experiment of the 08/12 draft (its Section 4.4
+then; the submitted paper does not report it). The
 binary64 boundary search ends each piece of an edge from `a` to `b` once
 `(r - l)|b - a| <= eps/2`, probes only closed forms and midpoints, and takes
 `max_gap` as the tour optimality test (the caller sets it at rounding level).

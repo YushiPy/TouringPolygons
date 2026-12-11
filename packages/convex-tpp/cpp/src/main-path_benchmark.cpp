@@ -1,5 +1,5 @@
 // Fixed-order TPP with fixed endpoints (paths): our oracle against Gurobi's
-// SOCP. Section 7.1 of paper 1; run it through
+// SOCP. Section S5 of the supplement of paper 1; run it through
 // `benchmarks/tpp.py paper1-experiments`.
 //
 // usage: tpp-convex-path-benchmark INPUT.json REPETITIONS
@@ -143,9 +143,9 @@ GurobiRun gurobi(Vector2 s,Vector2 t,const Polygons &p,GRBEnv &env) {
 }
 
 // Which step of the propose-and-certify flow closed the call (paper 1,
-// Algorithm 5.3): interval bounds (Step 1), exact replay with the certificate
-// (Step 2), the recoveries between Steps 2 and 3, the exact rebuild (Step 3),
-// or the dual bound at the path's own directions (Step 4).
+// Algorithm S4.1 of the supplement): interval bounds (Step 1), exact replay
+// with the certificate (Step 2), the recoveries after Step 2, the exact
+// rebuild (Steps 3 and 4), or the dual bound at the path's own directions.
 const char *closed_by(const tpp::ConvexHybridResult &r) {
     const auto &s=r.stats;
     if(s.interval_bounds_certified)return s.interval_bounds_contracted?"interval_contracted":"interval";
