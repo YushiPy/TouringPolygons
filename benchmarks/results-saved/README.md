@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única do artigo 1 submetido (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
 | [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas do Ernesto de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
 | [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas do Ernesto de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
@@ -45,6 +46,51 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-9d8a4d5-2026-12-11
+
+**Pergunta.** Todos os números do artigo 1 (CTPP) e do suplemento numa só
+revisão, em vez das quatro rodadas que o texto citava (e60c30b, 9979613,
+014a01b e 96fe844).
+
+**Formulação.** `python3 benchmarks/tpp.py paper1-experiments --profile ctpp
+--workers 8` na dantzig, commit 9d8a4d5 (main, árvore limpa, depois da
+reescrita do histórico), de 15h55 às 17h40 de 11/12, GCC 14.2 em C++26,
+Gurobi 13.0.3 (uma thread), oito processos fixados nos núcleos de desempenho.
+Etapas: paths-random, paths-fine, paths-rational, paths-proposals,
+paths-anchored (suplemento, S5), cycles, cycles-tolerant, cycles-large,
+cycles-large-tolerant, components, components-large, arithmetic (Seção 4) e
+cycles-constructions (Tabela S tab:constructions). `components` roda as três
+configurações da tabela com limite de 4 h por chamada, que só protege contra
+travamento: toda chamada terminou (a mais longa sem os passos em forma
+fechada, 511 s), sem o remendo de 014a01b.
+
+**Resultados exatos.** Idênticos aos das rodadas anteriores em todas as
+colunas comparadas: estados, passos, `exact`, limites, contadores de
+ancoragens, sondagens, forma fechada, peças e recuperações racionais;
+1638/1638 e 120/120 certificados; o Gurobi abaixo do limite provado em 49,1%
+das chamadas do primeiro conjunto e com pontos fora em 76,3%, os mesmos
+objetivos bit a bit; 77 e 28 instâncias sem certificado da linha de base.
+
+**Tempos.** Só os tempos mudam, dentro do ruído: o Gurobi passa a ser mais
+rápido em 18 instâncias do primeiro conjunto (17 antes), razões 8,24 e 5,55
+(8,11 e 5,57), tolerante 41,4 e 17,0 (41,4 e 17,1), racional/misto 6,8 e 10,0
+(6,8 e 10,1). No suplemento, 55 → 57, 161 → 160, 33 → 34 e 3,18 → 3,17.
+
+**Replicação na armijo.** A mesma rodada na armijo (Ryzen 7 9700X, GCC 13.3 em
+C++23, Gurobi 13.0.2), não arquivada aqui: os resultados exatos do nosso
+método são idênticos bit a bit em todas as etapas. Os objetivos do Gurobi
+mudam até 6,5e-6 relativo (abaixo do limite em 48,0% e fora em 76,6% das
+chamadas do primeiro conjunto; pontos certificados 1558 contra 1561). As
+razões de tempo variam até cerca de 40% entre as máquinas, com as mesmas
+conclusões qualitativas.
+
+**Limitações.** A campanha não registra a versão do Gurobi (vem do build de
+cada máquina). Os CSVs de `components`, `arithmetic` e
+`cycles-constructions` guardam `exact` e o estado, não o comprimento. Fora do
+perfil, e portanto ainda das rodadas antigas: nenhum número impresso; só
+comentários do artigo citam cycles-scaled, cycles-factors, bound-grid e
+paths_targets.
 
 ## paper1-dantzig-96fe844-2026-12-10
 
