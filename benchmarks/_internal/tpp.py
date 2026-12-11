@@ -407,6 +407,9 @@ GROUPS: dict[str, dict[str, Command]] = {
 		"paper1-cycles": Command("[--smoke] [--plan] [--limit N] [--seconds S]",
 			"Paper 1 (the CTPP): cycles through random sequences of the 558 cases, our exact method against Gurobi.",
 			module("paper1_cycles")),
+		"paper1-figure-data": Command("--output FILE [--summary PATH]",
+			"Paper 1 (the CTPP): the MetaPost data of Figure S10 (paths, certified method against Gurobi) from a run's summary.json.",
+			module("paper1_figure_data")),
 	},
 	"External solver (Fekete et al.)": {
 		"fekete-setup": Command("", "Clone, build and verify Fekete's unmodified upstream solver (no sudo).",

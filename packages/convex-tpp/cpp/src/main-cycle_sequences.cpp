@@ -1,15 +1,16 @@
 // Fixed-order convex cycles through random sequences of regions: the
-// boundary-anchor method of paper 1 (Algorithm 4.1: refine_contacts=false,
-// gap zero, no polish) against Gurobi's SOCP. Section 7.2 of paper 1; run it
+// boundary-anchor method of paper 1 (Algorithm S4.2 of its supplement:
+// refine_contacts=false, gap zero, no polish) against Gurobi's SOCP. Section 4
+// of paper 1; run it
 // through `benchmarks/tpp.py paper1-cycles`.
 //
 // usage: tpp-convex-cycle-sequences INPUT.json REPETITIONS SECONDS [CONFIG [ANCHOR[,ANCHOR...]]]
-// ANCHOR: which boundaries Algorithm 4.1 searches when the polygons are not
+// ANCHOR: which boundaries Algorithm 3.1 (Step 1) searches when the polygons are not
 // pairwise disjoint: eligible (default; the eligible polygon with fewest
-// vertices, Lemma 4.1, and every boundary when none is) or every, with
+// vertices, Lemma 3.1, and every boundary when none is) or every, with
 // "-peredge" (edge by edge: ends, then bisection, the earlier order) and
 // "-reflect" (the closed-form step without the straight anchor), in this order.
-// Experiments of paper 1 (Section 4.1-4.2), suffixes in any order after these:
+// Experiments of paper 1 (Sections 4.2 and 4.3), suffixes in any order after these:
 // "-nocuts" (no subgradient cuts: every piece is searched), "-noclosed" (no
 // closed-form steps: bisection alone) and "-rational" (the whole method in
 // rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
@@ -19,32 +20,34 @@
 // polygons and Tan and Jiang's on the others); without one, ours.
 // CONFIG "solo" is "exact" without Gurobi and its certification;
 // "solo-tolerant" is "tolerant" without Gurobi; "solo-width" is Algorithm
-// 3.1 with the tolerance eps of Corollary cor:cost, without Gurobi (Section
-// 4.4 of 08/12): the tolerant gap (1e-6 times the perimeter through the vertex
+// 3.1 with the tolerance eps of Corollary 3.5, without Gurobi (Section 4.4
+// of the 08/12 draft; the submitted paper does not report it): the tolerant gap (1e-6 times the perimeter through the vertex
 // means) is the width eps of the bisection (boundary_search_width), and the
 // tour optimality test is the proved gap at 1e-6 of it (rounding level);
 // without a passing tour it returns the shortest anchored cycle unproved;
 // "uncertified" is "exact" without the certification of Gurobi's points
-// (Section 4.4, where only the two solvers' times are compared).
+// (the scalability runs of the 08/12 draft, where only the two solvers' times
+// were compared; the submitted paper has no such section).
 // "scaled" is "uncertified" on the instance multiplied by the power of two
 // 2^-p, with p the smallest integer such that every |coordinate| <= 2^p, so
 // that every coordinate lies in [-1, 1] and the scaling is exact in binary64
-// (note of 09/12 on Section 4.4: are Gurobi's absolute tolerances the reason
+// (note of 09/12 on Section 4.4, the comparison with Gurobi: are Gurobi's absolute tolerances the reason
 // why "below" and "outside" are 0% on the rings?). Its lines carry "scale".
 // Every exact run of ours also reports, untimed, how degenerate its optimal
 // tour is: "vertex_contacts", the visit points equal to a vertex of their
 // polygon, and "coincident_contacts", the visit points equal to another
 // visit point of the tour (exact comparisons).
 // "vertices" and "vertices-nopass" are older names of "eligible".
-// CONFIG: exact (default; gap zero, as in paper 1); tolerant (Algorithm 4.1
+// CONFIG: exact (default; gap zero, as in paper 1); tolerant (Algorithm S4.2
 // with a gap of 1e-6 times the perimeter of the cycle through the polygons'
 // vertex means, Gurobi's default scale, as the tolerant run of
-// tpp-convex-path-benchmark: boundary_search_gap, so Algorithm 4.1 runs in
-// binary64 first, on regions normalized in binary64, and returns at the first
-// candidate whose bounds, proved by directed rounding, close the gap; the
+// tpp-convex-path-benchmark: boundary_search_gap, so Algorithm S4.2 runs in
+// binary64 first (Step 2.1), on regions normalized in binary64, and returns at
+// the first candidate whose bounds, proved in interval arithmetic (each
+// operation rounded to nearest and widened outward by one ulp), close the gap; the
 // exact path only when it ends open); oracle
 // (the same gap given to the branch and bound's binary64 stage, whose
-// proposals come from the coordinate-descent sweeps, before Algorithm 4.1).
+// proposals come from the coordinate-descent sweeps, before Algorithm S4.2).
 // INPUT.json: {"instances": [{"name": ..., "polygons": [[[x, y], ...], ...]}]}
 // One JSON line per instance and repetition. Within a repetition the two
 // solvers run in a rotating order. Our calls shorter than 0.05 s are repeated
@@ -61,7 +64,9 @@
 #include "solvers/gmp_pool.h"
 #include "tpp_convex.h"
 #include "tpp/convex/rational.h"
+#if TPP_ENABLE_GUROBI
 #include <gurobi_c++.h>
+#endif
 #include <pthread.h>
 #include <unistd.h>
 #include <boost/property_tree/json_parser.hpp>
@@ -83,7 +88,7 @@ void json(std::ostream &out,double value){if(std::isfinite(value))out<<value;els
 
 struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quiet_NaN(),build=0,optimize=0,total=0;std::vector<Vector2> points;};
 
-// Gurobi's visit points against their polygons (paper 1, Section 4.5, note of
+// Gurobi's visit points against their polygons (paper 1, Section 4.4, note of
 // 08/12): each binary64 point is tested in rational arithmetic, exactly, and
 // for each point outside its polygon the distance to the polygon is computed
 // in binary64 (a magnitude, not a proof). Untimed.
@@ -125,11 +130,12 @@ Feasibility feasibility(const Polygons &p,const std::vector<Vector2> &points) {
     }
     return out;
 }
+#if TPP_ENABLE_GUROBI
 GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limits<double>::infinity()) {
     GurobiRun run;const auto began=Clock::now();
     GRBModel model(env);model.set(GRB_IntParam_Threads,1);
     model.set(GRB_DoubleParam_MemLimit,0.75*double(sysconf(_SC_PHYS_PAGES))*double(sysconf(_SC_PAGESIZE))/1e9);
-    // The same cap as our calls (paper 1, Section 4.4): status 9 (TIME_LIMIT) past it.
+    // The same cap as our calls (the scalability runs of the 08/12 draft): status 9 (TIME_LIMIT) past it.
     if(std::isfinite(seconds))model.set(GRB_DoubleParam_TimeLimit,seconds);
     try {
     const size_t k=p.size();std::vector<std::array<GRBVar,2>> q(k);
@@ -169,8 +175,15 @@ GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limit
     }
     return run;
 }
+#else
+// Built without Gurobi: only the configurations without it (solo, solo-tolerant,
+// solo-width) run, which is all that the steps components, components-large,
+// arithmetic and cycles-constructions of paper 1 need.
+struct GRBEnv{};
+GurobiRun gurobi(const Polygons &,GRBEnv &,double=0){throw std::logic_error("built without Gurobi");}
+#endif
 
-// The exact baseline of paper 1, Section 5.2: Gurobi's visit points, rebuilt
+// Gurobi with certification (paper 1, Section 4): Gurobi's visit points, rebuilt
 // from their descriptor in rational arithmetic and certified exactly
 // (tpp_convex_certify_cycle_proposal). Only the certification is timed here;
 // the baseline's time is Gurobi's plus this one.
@@ -231,14 +244,14 @@ OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
 
 OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,const Anchor &anchor,bool width=false) {
     if(anchor.rational)return ours_rational(p,seconds,anchor);
-    tpp::ConvexCycleDoubleOptions options;
+    // The paper's method (tpp_convex_cycle_paper_options), with the variations
+    // that the configurations and anchor rules ask for. The gap is set apart
+    // from boundary_search: the oracle configuration has a gap without it.
+    tpp::ConvexCycleDoubleOptions options=tpp::tpp_convex_cycle_paper_options();
     options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
     options.tpp_construction=anchor.construction;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
-    options.refine_contacts=false;options.max_gap=gap;options.float_polish=false;options.max_seconds=seconds;
-    // Rigorous binary64 intervals decide membership and bounds of binary64
-    // candidates first; Optimal still needs the exact support predicate.
-    options.interval_certificate=true;
+    options.max_gap=gap;options.max_seconds=seconds;
     if(boundary_search)options.boundary_search_gap=true;
     if(width){options.boundary_search_gap=true;options.boundary_search_width=gap;options.max_gap=1e-6*gap;}
     OursRun run;
@@ -346,11 +359,16 @@ int run(int argc,char **argv) {
                 instances.emplace_back(item.get<std::string>("name"),std::move(p));
             }
         }
+#if TPP_ENABLE_GUROBI
         GRBEnv env(true);env.set(GRB_IntParam_OutputFlag,0);env.start();
+#else
+        if(with_gurobi)throw std::invalid_argument("built without Gurobi: only the configurations solo, solo-tolerant and solo-width run");
+        GRBEnv env;
+#endif
         std::cout<<std::setprecision(17);
         // First touch of Gurobi's environment, once per process, on the cycle
         // through the first three polygons: the whole instance would cost as
-        // much as the measured call (minutes for the largest of Section 4.4).
+        // much as the measured call (minutes for the largest instances of the 08/12 scalability runs).
         if(with_gurobi&&!instances.empty()) {
             const auto &first=instances.front().second;
             gurobi(Polygons(first.begin(),first.begin()+std::min<size_t>(3,first.size())),env);
@@ -406,8 +424,10 @@ int run(int argc,char **argv) {
                 }
             }
         }
-    } catch(const GRBException &e){std::cerr<<"Gurobi: "<<e.getMessage()<<'\n';return 2;}
-      catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
+#if TPP_ENABLE_GUROBI
+    } catch(const GRBException &e){std::cerr<<"Gurobi: "<<e.getMessage()<<'\n';return 2;
+#endif
+    } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
     return 0;
 }
 

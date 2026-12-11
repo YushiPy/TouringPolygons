@@ -11,13 +11,17 @@ namespace tpp {
 // ToleranceReached: boundary_search_width (Algorithm 3.1 with a tolerance)
 // ended every piece at width eps without a candidate closing max_gap; the
 // contacts are the shortest anchored cycle found, unproved (no lower bound).
-// Which boundaries Algorithm 4.1 searches when the polygons are not pairwise
-// disjoint (pairwise disjoint polygons always search the one with fewest
-// vertices). P_i is eligible when P_{i-1} or P_{i+1} misses int(P_i) (a
-// segment, without interior, always is); by Lemma 4.1 it then has an optimal
-// visit point on its boundary. FewestVertices searches the boundary of the
-// eligible polygon with fewest vertices, and every boundary when none is
-// eligible; EveryBoundary searches them all.
+// Which boundaries the boundary-anchor search (paper 1, Algorithm 3.1, Step 1)
+// searches when the polygons are not pairwise disjoint (pairwise disjoint
+// polygons always search the one with fewest vertices). P_i is eligible when
+// P_{i-1} or P_{i+1} misses int(P_i) (a segment, without interior, always
+// is); by Lemma 3.1 it then has an optimal visit point on its boundary.
+// FewestVertices searches the boundary of the eligible polygon with fewest
+// vertices (the first in input order on a tie), and every boundary when none
+// is eligible; EveryBoundary searches them all. Eligibility is decided with
+// exact predicates on the binary64 vertices; rational regions with a vertex
+// that is not a binary64 number search every boundary. A point region is not
+// a candidate: when there is one, it is the only anchor.
 enum class ConvexCycleAnchorChoice { EveryBoundary, FewestVertices };
 enum class ConvexCycleStatus { InvalidInput, UnsupportedIntersection, Optimal, FloatingPointLimit, OracleFailure, CertifiedBound, Interrupted, ProposalLimit, GapClosed, ToleranceReached };
 
@@ -49,7 +53,7 @@ struct ConvexCycleResult {
     // intersection cuts), and closed-form steps tried in the combinatorial
     // type of an anchored cycle. Diagnostics only.
     std::size_t anchored_solves = 0, bisection_probes = 0, closed_form_steps = 0;
-    // Experiments of paper 1 (Section 4.1), diagnostics only: pieces of the
+    // Experiments of paper 1 (Section 4.3), diagnostics only: pieces of the
     // searched boundaries, those discarded by the subgradient cuts, their
     // ends, the ends whose anchored TPP was solved, and the pieces searched
     // by bisection (with closed-form steps).
@@ -83,24 +87,24 @@ struct ConvexCycleDoubleResult {
     std::vector<int> active_features;
     // Boundary-anchor search, as in ConvexCycleResult (diagnostics): anchored
     // TPPs, bisection probes and closed-form steps of the binary64 search,
-    // then those of the rational search when it ran. Kept by Algorithm 4.1
-    // only (refine_contacts=false with recovery).
+    // then those of the rational search when it ran. Kept by Algorithm S4.2
+    // of paper 1's supplement only (refine_contacts=false with recovery).
     std::size_t anchored_solves = 0, bisection_probes = 0, closed_form_steps = 0;
     std::size_t rational_anchored_solves = 0, rational_bisection_probes = 0, rational_closed_form_steps = 0;
-    // Algorithm 4.1: binary64 candidates rebuilt from their descriptors in
-    // rational arithmetic (each descriptor once per anchor).
+    // Algorithm S4.2, Step 2.2: binary64 candidates rebuilt from their
+    // descriptors in rational arithmetic (each descriptor once per anchor).
     std::size_t descriptor_rebuilds = 0;
-    // Experiments of paper 1 (Section 4.1), diagnostics only: pieces of the
+    // Experiments of paper 1 (Section 4.3), diagnostics only: pieces of the
     // searched boundaries, those discarded by the subgradient cuts, their
     // ends, the ends whose anchored TPP was solved, and the pieces searched
     // by bisection (with closed-form steps).
     std::size_t pieces = 0, pieces_cut = 0, piece_ends = 0, piece_ends_evaluated = 0, pieces_searched = 0;
 
-    // Algorithm 4.1, Step 2: ends of pieces given the restricted endpoint
+    // Algorithm S4.2, Step 2: ends of pieces given the restricted endpoint
     // certificate (endpoint_certificate), and pieces it skipped because an
     // end passed. Diagnostics only.
     std::size_t endpoint_certificates = 0, endpoint_skips = 0;
-    // The step of the boundary-anchor method (paper 1, Algorithm 4.1) that
+    // The step of the boundary-anchor method (paper 1, Algorithm S4.2) that
     // returned. 1 is a common point, 2 the binary64 search, 3 the rational
     // search, 0 none or another method.
     int method_step = 0;
@@ -118,7 +122,7 @@ struct ConvexCycleDoubleOptions {
     // Set false for a double-only constructor (certificates remain exact).
     bool recover_arithmetic_failures = true;
     // Acceleration only. false, with recover_arithmetic_failures, runs the
-    // boundary-anchor method alone (paper 1, Algorithm 4.1), without feature
+    // boundary-anchor method alone (paper 1, Algorithm S4.2), without feature
     // sweeps in any arithmetic: a common point, then the binary64 boundary
     // search, whose anchored TPPs are the binary64 construction of the TPP
     // flow and whose candidates are rebuilt from their descriptors in
@@ -153,7 +157,8 @@ struct ConvexCycleDoubleOptions {
     // No tolerance enters this constructor; the caller decides how to use bounds.
     bool proposal_only = false;
     // A positive gap first runs tpp_convex_solve_cycle_float_certified: the
-    // same binary64 construction, bounds proved with directed rounding and,
+    // same binary64 construction, bounds proved in interval arithmetic (each
+    // operation rounded to nearest and widened outward by one ulp) and,
     // if needed, an interior-point polish. GapClosed (or CertifiedBound) is
     // returned when U-L <= max_gap (or L >= cutoff); its contacts are proved
     // in their polygons and points, and on a segment they approximate an
@@ -161,16 +166,17 @@ struct ConvexCycleDoubleOptions {
     // unchanged and keeps the larger proved lower bound. Zero keeps it off.
     double max_gap = 0;
     bool float_polish = true;
-    // Algorithm 4.1 (refine_contacts=false with recovery) with a positive
-    // max_gap: true skips the binary64 stage above (and its sweeps), and the
-    // binary64 boundary search returns GapClosed at the first candidate (a
-    // closed-form cycle, or an anchored cycle pinned at a vertex) whose
-    // certificate bounds, proved with exact predicates on its binary64
-    // contacts, satisfy U-L <= max_gap. Candidates that do not close go on to
+    // Algorithm S4.2 (refine_contacts=false with recovery) with a positive
+    // max_gap (its Step 2.1): true skips the binary64 stage above (and its
+    // sweeps), and the binary64 boundary search returns GapClosed at the
+    // first candidate (a closed-form cycle, or an anchored cycle pinned at a
+    // vertex) whose certificate bounds, proved with exact predicates on its
+    // binary64 contacts, satisfy U-L <= max_gap. Candidates that do not close go on to
     // the exact rebuild, and Step 3 still runs when Step 2 ends open.
     bool boundary_search_gap = false;
-    // Paper 1, Algorithm 3.1 with a tolerance eps (Corollary cor:cost), for the
-    // experiment of Section 4.4 (08/12): with boundary_search_gap and a
+    // Paper 1, Algorithm 3.1 with a tolerance eps (Corollary 3.5), for an
+    // experiment of the 08/12 draft (its Section 4.4 then), which the
+    // submitted paper does not report: with boundary_search_gap and a
     // positive value eps here, the binary64 boundary search bisects each piece
     // of an edge from a to b only until (r-l)|b-a| <= eps/2 (Step 3.3), with
     // midpoints alone (no simplest-rational or geometric probes), and max_gap
@@ -184,7 +190,7 @@ struct ConvexCycleDoubleOptions {
     // disjoint polygons and Tan and Jiang's on the others (TanJiangIntersecting),
     // in binary64 and in the rational recoveries on intersecting polygons.
     ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
-    // Algorithm 4.1, Step 2 (the exact path's binary64 search): before
+    // Algorithm S4.2, Step 2 (the exact path's binary64 search): before
     // bisecting a piece of an anchor edge, rebuild the anchored cycle at each
     // end exactly, with the anchor pinned there, and give it the exact
     // certificate of the cycle problem whose anchor region is the piece. When
@@ -196,7 +202,7 @@ struct ConvexCycleDoubleOptions {
     // "Step 2 near vertices"). The binary64-first search of
     // boundary_search_gap does not use it.
     bool endpoint_certificate = false;
-    // Algorithm 4.1, Step 2: when the closed form of a binary64 cycle's
+    // Algorithm S4.2, Step 2: when the closed form of a binary64 cycle's
     // descriptor puts a reflection beyond its edge, pin that contact at the
     // blocking vertex and close again (at most k pivots, as in the feature
     // sweeps), in the closed-form steps and in the exact rebuilds. A binary64
@@ -211,7 +217,7 @@ struct ConvexCycleDoubleOptions {
     // Evaluate every piece end of a boundary before bisecting any of its
     // pieces. false: edge by edge, ends then bisection (the earlier order).
     bool anchor_ends_first = true;
-    // Experiments of paper 1 (Section 4.1): false switches off the
+    // Experiments of paper 1 (Section 4.3): false switches off the
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
@@ -221,6 +227,24 @@ struct ConvexCycleDoubleOptions {
     double max_seconds = std::numeric_limits<double>::infinity();
     std::function<bool()> stop_requested;
 };
+
+// The method of the CTPP paper as its experiments run it (paper 1, Section 4,
+// tpp-convex-cycle-sequences): the boundary-anchor search alone, without
+// feature sweeps or polishing, binary64 first with the rational search only when
+// needed (Algorithm S4.2), bounds of binary64 candidates proved in interval
+// arithmetic, the eligible anchor, the cuts and the closed-form steps. With
+// tolerance = 0 the answer is exact (Optimal, or FloatingPointLimit with exact
+// contacts); with tolerance > 0 it is the tolerant mode, the binary64-first
+// search stopping when the proved gap is at most the tolerance.
+inline ConvexCycleDoubleOptions tpp_convex_cycle_paper_options(double tolerance = 0) {
+    ConvexCycleDoubleOptions options;
+    options.refine_contacts = false;
+    options.float_polish = false;
+    options.interval_certificate = true;
+    options.max_gap = tolerance;
+    options.boundary_search_gap = tolerance > 0;
+    return options;
+}
 
 // No fixed endpoint, no tolerance or discretization. Input must contain >=2
 // closed, positive-area, pairwise disjoint convex polygons. Either winding and
@@ -251,7 +275,7 @@ struct ConvexCycleOptions {
     bool bound_first = false;
     ConvexCycleAnchorChoice anchor_choice = ConvexCycleAnchorChoice::FewestVertices;
     bool straight_anchor = true, anchor_ends_first = true; // as in ConvexCycleDoubleOptions
-    // Experiments of paper 1 (Section 4.1): false switches off the
+    // Experiments of paper 1 (Section 4.3): false switches off the
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
@@ -269,8 +293,9 @@ ConvexCycleResult tpp_convex_solve_cycle(const ConvexRationalPolygons &polygons,
 ConvexCycleResult tpp_convex_solve_cycle(const std::vector<std::vector<Vector2>> &polygons,
     const ConvexCycleOptions &options = {});
 // A cycle proposed in binary64 by another solver, one contact per polygon
-// (paper 1, Section 5.2: the exact baseline "Gurobi with our certificate").
-// Its descriptor is read as in Step 2 of Algorithm 4.3, rebuilt in rational
+// (paper 1, Section 4: the baseline "Gurobi with certification").
+// Its descriptor is read as in Step 2.2 of Algorithm S4.2 (Section S4.3 of
+// the supplement), rebuilt in rational
 // arithmetic, with the block descriptor, the straight passage and pivots at
 // vertices, and certified exactly. Optimal only when the exact certificate
 // passes; otherwise OracleFailure, and the proposal is not repaired.

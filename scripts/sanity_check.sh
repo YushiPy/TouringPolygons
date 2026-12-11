@@ -21,12 +21,13 @@ while [[ $# -gt 0 ]]; do
 			cat <<'USAGE'
 usage: scripts/sanity_check.sh [options]
 
-Builds the solvers and runs their tests in about a minute once the build is warm
-(the first build compiles everything and takes longer). Benchmarks are not part
+Builds the solvers and runs their tests in about 7 minutes once the
+build is warm (the first build compiles everything and takes longer). Benchmarks are not part
 of it: use python3 benchmarks/tpp.py.
 
 Options:
-  --no-install  Report missing dependencies instead of installing them.
+  --no-install  Report missing dependencies (and a missing Python environment)
+                instead of installing them.
   --full        Also run the generated convex stress suites (about 25 minutes more).
 USAGE
 			exit 0
@@ -147,8 +148,23 @@ unordered_example() {
 	.build/tools/bin/tpp-unordered < packages/nonconvex-tpp/cpp/tests/unordered-example.txt >/dev/null
 }
 
+# The Python environment of the benchmarks (uv, pinned in uv.lock), which the
+# last step runs the tests with.
+ensure_python_environment() {
+	if [[ -x benchmarks/.venv/bin/python ]]; then
+		return
+	fi
+	if (( install_missing == 0 )); then
+		echo "Missing the benchmarks' Python environment (benchmarks/.venv)." >&2
+		echo "Run ./scripts/install_dependencies.sh once, or python3 benchmarks/tpp.py setup." >&2
+		exit 1
+	fi
+	run_step python3 benchmarks/tpp.py setup
+}
+
 started=$SECONDS
 ensure_dependencies
+ensure_python_environment
 
 tests=(
 	tpp-convex-intersection-tests

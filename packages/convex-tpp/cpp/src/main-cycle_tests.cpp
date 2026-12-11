@@ -1316,7 +1316,7 @@ void binary64_stage() {
              <<", open="<<float_counts.open<<"; double API closed="<<float_counts.double_closed<<", exact="<<float_counts.double_exact<<'\n';
 }
 
-// Algorithm 4.1 with a tolerance (boundary_search_gap): no binary64 stage and
+// Algorithm S4.2 with a tolerance (boundary_search_gap): no binary64 stage and
 // no sweeps; a binary64 candidate of the boundary search whose interval-proved
 // bounds close the gap returns GapClosed, and otherwise the exact path runs.
 // Every answer is a feasible cycle whose bounds enclose the exact optimum.
@@ -1484,7 +1484,7 @@ void step2_pivots_and_endpoint_certificate() {
 }
 
 
-// Algorithm 4.1 with one eligible boundary (ConvexCycleAnchorChoice): every
+// Algorithm S4.2 with one eligible boundary (ConvexCycleAnchorChoice): every
 // suite cycle, in every choice, returns a cycle that passes the exact
 // certificate with the optimal length of the default search, in the exact
 // mode, in the tolerant mode and in the rational search alone.

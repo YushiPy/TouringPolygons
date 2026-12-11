@@ -422,7 +422,7 @@ filtrados e racionais são idênticos aos de antes.
 Os mapas exatos também usam o filtro (desde 19/11/2026).
 `solve_intersecting_map_contacts_exact` e `solve_disjoint_map_contacts_exact`,
 que a recuperação racional completa deste fluxo e o ciclo (recuperação de
-âncora e busca racional do Algoritmo 4.1) chamam, constroem os mesmos mapas
+âncora e busca racional do Algoritmo S4.2 do suplemento do artigo 1) chamam, constroem os mesmos mapas
 com `FilteredRational` e avaliam exatamente só os DAGs dos contatos. As
 decisões são exatas e as expressões são as da variante racional, e racionais
 são canônicos; logo os contatos são os mesmos racionais, inclusive quando a

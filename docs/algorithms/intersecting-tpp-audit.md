@@ -282,7 +282,7 @@ the roadmap was left as a separate implementation specification.
 Toolchain: AppleClang 21.0.0.21000334, macOS, CMake Release (`-O3`), existing
 project targets and OpenMP configuration. The initial
 `run_generated_tests.sh` invocation found stale caches referring to a different
-home directory (`/Users/gabrielushijima`). Rather than overwrite them, the same
+home directory. Rather than overwrite them, the same
 CMake targets were built in fresh `.build/intersection-*` directories.
 
 | Check | Result |
