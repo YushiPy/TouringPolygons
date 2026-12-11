@@ -1,5 +1,24 @@
 # Third-party repositories and data
 
+The repository is licensed under the PolyForm Strict License 1.0.0
+([`LICENSE.md`](../LICENSE.md)). The following parts are not covered by it and
+keep their original terms:
+
+- the submodule `third_party/tspn-socg`, a fork of the solver of Fekete et al.
+  under the MIT license (below), and `benchmarks/suites/fekete-instances.bin`,
+  converted from the instances distributed with that solver;
+- the CETSP instance sets in `benchmarks/suites/cetsp/` (provenance in
+  [`benchmarks/suites/cetsp/README.md`](../benchmarks/suites/cetsp/README.md));
+- the IBGE territorial mesh in `benchmarks/suites/br-estados/ibge/` and the
+  GeoSampa layer in `benchmarks/suites/sp-bairros/geosampa/` (source and
+  attribution in the README of each suite).
+
+The documents in `docs/algorithms/` cite sections of the published papers by
+Dror et al., Tan and Jiang and Fekete et al. through files under
+`docs/bibliography/`. That folder holds local working copies of those papers
+and is not distributed; read the papers from their publishers (references in
+[`README.md`](../README.md#references)).
+
 ## The Fekete et al. solver
 
 The solver of Fekete, Kniep, Krupke and Perk is distributed under the MIT

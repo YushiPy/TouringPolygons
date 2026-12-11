@@ -19,31 +19,8 @@ the `.sh` shortcuts below only prepare the Python for `tpp.py` and call it.
 | `run_fekete_paper_lefp.sh [SECONDS]` | configuration **D**: like A, with the LEFP root |
 | `run_ours_threads.sh [SECONDS]` | configuration **E**: our solver in A's protocol, with the same threads |
 | `machine_specs.sh` | prints this machine's hardware and software in Markdown, without sudo, for `benchmarks/machines.md` |
-| `review_meeting_transcript.py` | contextual review of meeting transcripts (below) |
 
 The shortcuts accept the same options as the subcommands
 (`scripts/run_comparison.sh --help`). `TPP_PYTHON` picks the Python (3.12 or
 newer). The commands, options, results and the Fekete setup are documented in
 [`../benchmarks/README.md`](../benchmarks/README.md) (in Portuguese).
-
-## Reviewing a transcript
-
-```bash
-python3 scripts/review_meeting_transcript.py \
-	"docs/meetings/AAAA-MM-DD/transcrição-bruta.txt"
-```
-
-By default the result is written to the same folder as
-`transcrição-revisada.txt`.
-
-Options:
-
-- `transcript`: path to the raw transcript, required.
-- `--output`: alternative path for the reviewed version.
-- `--end-time`: ignores segments that start after the given time in seconds.
-
-The script applies the recurring substitutions defined in `REPLACEMENTS`, plus
-a few regular-expression normalizations. The automatic review does not
-guarantee a perfectly literal transcript; uncertain passages must be checked
-against the timestamps and the original recording. It lives here because
-`docs/meetings/` is private and ignored by Git.

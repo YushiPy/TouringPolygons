@@ -88,7 +88,7 @@ packages/convex-tpp/cpp/tests/*_tests.bin
 packages/nonconvex-tpp/cpp/tests/generated/
 
 # Third-party papers and local TeX conversions
-docs/bibliography/**/*.pdf
+docs/bibliography/
 
 # Local research material received from collaborators
 third_party/paula-tspn/

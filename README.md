@@ -195,3 +195,12 @@ material uses its files.
 - Greene, D. H. (1983). *The decomposition of polygons into convex parts*. In
   F. P. Preparata (ed.), *Computational Geometry*, Advances in Computing
   Research 1, pp. 235–259. JAI Press.
+
+## License
+
+Copyright (c) 2025–2026 Gabriel Freire Ushijima. Licensed under the
+[PolyForm Strict License 1.0.0](LICENSE.md): the code may be used for
+noncommercial purposes, including research, study and the reproduction of the
+published results, but not distributed or modified. Third-party code and data
+keep their own terms; see [`docs/third-party.md`](docs/third-party.md).
+
