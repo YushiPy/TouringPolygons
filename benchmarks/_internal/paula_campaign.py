@@ -128,6 +128,20 @@ def load_instances(source: Path) -> dict[str, dict]:
 	return instances
 
 
+def load_inputs(path: Path) -> dict[str, dict]:
+	"""Instances of a tspn-benchmark inputs file (name and polygons; a region may be a list of polygons)."""
+	data = json.loads(path.read_text())
+	instances = {}
+	for case in data["instances"]:
+		if case["name"] in instances:
+			fail(f"duplicate instance name {case['name']} in {path}")
+		encoded = json.dumps(case["polygons"], separators=(",", ":")).encode()
+		instances[case["name"]] = {"polygons": case["polygons"], "sha256": hashlib.sha256(encoded).hexdigest()}
+	if not instances:
+		fail(f"no instances in {path}")
+	return instances
+
+
 def parse_reference(text: str) -> dict[str, dict]:
 	"""Per instance, the ILS-BCD row of her appendix table: best of ten runs and the gap spread."""
 	def number(value: str) -> float:
@@ -483,6 +497,9 @@ def build_parser() -> argparse.ArgumentParser:
 	)
 	parser.add_argument("--campaign", default=DEFAULT_CAMPAIGN, help=f"campaign name or directory (default: {DEFAULT_CAMPAIGN})")
 	parser.add_argument("--source", type=Path, default=DEFAULT_SOURCE, help="directory with the 235 npol-le-100 .dat files")
+	parser.add_argument("--inputs", type=Path,
+		help="run the same protocol on the instances of a tspn-benchmark inputs JSON instead of Paula's files "
+			"(for example `tpp.py world-countries`); --instances then defaults to all")
 	parser.add_argument("--reference", type=Path, default=DEFAULT_REFERENCE,
 		help="Paula's draft (.tex) with the ILS-BCD appendix table; only used by the report")
 	parser.add_argument("--instances", default="open",
@@ -522,7 +539,8 @@ def solver_arguments(phase: str, protocol: dict, frontier: int, seed: int, bnb_t
 
 def protocol_of(args: argparse.Namespace) -> dict:
 	return {
-		"formulation": "TSPN, closed tour, free cyclic order, no fixed point; Paula npol-le-100 regions as in the files",
+		"formulation": ("TSPN, closed tour, free cyclic order, no fixed point; Paula npol-le-100 regions as in the files"
+			if not args.inputs else f"TSPN, closed tour, free cyclic order, no fixed point; regions of {args.inputs.resolve()}"),
 		"seeds": args.seeds,
 		"ils_seconds": args.ils_seconds,
 		"bnb_seconds": args.bnb_seconds,
@@ -559,7 +577,7 @@ def run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 	if args.seeds < 1 or not args.ils_seconds > 0 or not args.bnb_seconds > 0:
 		fail("--seeds, --ils-seconds and --bnb-seconds must be positive")
 	protocol = protocol_of(args)
-	reference = load_reference(args.reference)
+	reference = {} if args.inputs else load_reference(args.reference)
 	rows = read_rows(output / RUNS_FILE)
 	if not args.report:
 		check_protocol(output, protocol)
@@ -574,8 +592,8 @@ def run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 		print((output / "report.md").read_text())
 		return int(bool(report["summary"]["invalid_runs"]))
 
-	instances = load_instances(args.source)
-	selection = select(args.instances, list(instances))
+	instances = load_inputs(args.inputs) if args.inputs else load_instances(args.source)
+	selection = select("all" if args.inputs and args.instances == "open" else args.instances, list(instances))
 	if args.bnb_threads < 1 or (args.bnb_threads > 1 and "ils" in phases):
 		fail("--bnb-threads takes a positive count, and more than 1 needs --phases bnb (ILS runs use one thread)")
 	bnb_threads = args.bnb_threads
@@ -599,7 +617,7 @@ def run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 	print(f"Pending: {len(ils)} ILS runs of {args.ils_seconds:g} s, {len(bnb)} B&B runs of {args.bnb_seconds:g} s; "
 		f"{workers} at a time, about {hours:.1f} h; frontier budget {frontier} MiB per run"
 		+ (f"; {bnb_threads} subtree threads per B&B run" if bnb_threads > 1 else ""))
-	if not reference:
+	if not reference and not args.inputs:
 		print(f"Note: Paula's table not found at {args.reference}; the report will not compare with her.")
 	if args.dry_run:
 		return 0

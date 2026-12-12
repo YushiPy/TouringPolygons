@@ -186,49 +186,120 @@ def selected(row: dict[str, str]) -> bool:
 	return row["ADMIN"] == row["SOVEREIGNT"] and row["TYPE"] != "Indeterminate"
 
 
-def convert_archive(path: Path, tolerance: float) -> tuple[list[dict[str, object]], list[list[Point]]]:
+def convert_archive(path: Path, tolerance: float, min_part_km2: float = 1000.0, min_island_km2: float = 5000.0,
+		largest_ring_only: bool = False) -> tuple[list[dict[str, object]], list[list]]:
+	"""One region per country: a polygon, or a list of polygons (its parts).
+
+	With ``largest_ring_only`` each country is its largest exterior ring (the
+	first version). Otherwise a country is the union of its exterior rings of at
+	least ``min_part_km2`` (always including the largest), and island countries
+	(no part within 2 km of another Natural Earth feature) whose kept area is
+	below ``min_island_km2`` are left out.
+	"""
+	from shapely import make_valid, unary_union
+	from shapely.geometry import Polygon
+	from shapely.strtree import STRtree
+
 	stem = path.name.removesuffix(".zip")
 	with zipfile.ZipFile(path) as archive:
 		rows = dbf_rows(archive.read(f"{stem}.dbf"))
 		features = shapefile_rings(archive.read(f"{stem}.shp"))
 	if len(rows) != len(features):
 		raise ValueError(f"{path.name}: {len(rows)} DBF rows and {len(features)} shapes")
+	# Shapefile exterior rings are clockwise, holes counterclockwise; the
+	# projection keeps orientation, so exteriors have a negative signed area.
+	projected_features = [[[equal_earth(lon, lat) for lon, lat in ring] for ring in rings] for rings in features]
+	exteriors = [[ring for ring in rings if signed_area2(ring) < 0] or rings for rings in projected_features]
+	shapes = [unary_union([make_valid(Polygon(ring)) for ring in rings]) for rings in exteriors]
+	tree = STRtree(shapes)
 	chosen = sorted((i for i, row in enumerate(rows) if selected(row)), key=lambda i: rows[i]["ADM0_A3"])
-	entries, polygons = [], []
+	entries, regions = [], []
 	for source_index in chosen:
-		row, rings = rows[source_index], features[source_index]
-		main = max(rings, key=lambda ring: abs(signed_area2([equal_earth(*p) for p in ring])))
-		longitudes = [lon for lon, _ in main]
-		if max(longitudes) - min(longitudes) > 180:
-			raise ValueError(f"{row['ADMIN']}: largest ring crosses the antimeridian")
-		projected = [equal_earth(lon, lat) for lon, lat in main]
-		repaired = not polygon_is_valid(projected)
-		if repaired:
-			projected = repair(projected)
-		polygon, used = generalize(projected, tolerance)
-		if signed_area2(polygon) < 0:
-			polygon.reverse()
+		row, rings = rows[source_index], exteriors[source_index]
+		areas = [abs(signed_area2(ring)) / 2e6 for ring in rings]
+		order = sorted(range(len(rings)), key=lambda i: -areas[i])
+		kept = order[:1] if largest_ring_only else [i for i in order if i == order[0] or areas[i] >= min_part_km2]
+		neighbours = [j for j in tree.query(shapes[source_index].buffer(2000)) if j != source_index
+			and shapes[j].distance(shapes[source_index]) <= 2000]
+		island = not neighbours
+		kept_area = sum(areas[i] for i in kept)
+		if not largest_ring_only and island and kept_area < min_island_km2:
+			continue
+		parts, repaired, used_tolerances = [], False, []
+		for i in kept:
+			ring = rings[i]
+			if not polygon_is_valid(ring):
+				ring, repaired = repair(ring), True
+			polygon, used = generalize(ring, tolerance)
+			if signed_area2(polygon) < 0:
+				polygon.reverse()
+			parts.append(polygon)
+			used_tolerances.append(used)
 		entries.append({
 			"adm0_a3": row["ADM0_A3"], "iso_a3": row["ISO_A3"], "name": row["NAME"], "admin": row["ADMIN"],
 			"sovereignt": row["SOVEREIGNT"], "type": row["TYPE"], "continent": row["CONTINENT"],
-			"source_feature_index": source_index, "source_parts_total": len(rings),
-			"source_vertices_selected_ring": len(main), "vertices": len(polygon), "tolerance_m": used, "repaired": repaired,
-			"area_km2_selected_ring": abs(signed_area2(polygon)) / 2e6,
+			"source_feature_index": source_index, "source_parts_total": len(rings), "parts_kept": len(parts),
+			"island": island, "area_km2_kept": round(kept_area, 1), "area_km2_all_parts": round(sum(areas), 1),
+			"vertices": sum(map(len, parts)), "tolerance_m": min(used_tolerances), "repaired": repaired,
 		})
-		polygons.append(polygon)
-	return entries, polygons
+		regions.append(parts[0] if len(parts) == 1 else parts)
+	return entries, regions
 
 
-def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path) -> None:
-	"""One PNG per solved scale: every Natural Earth feature, the regions and the tour."""
+def region_components(region) -> list:
+	return region if region and isinstance(region[0][0], (list, tuple)) else [region]
+
+
+PALETTES = {
+	"amber": {"background": "#0d1726", "land": "#1f3756", "region": "#1f3756", "border": "#3d6390",
+		"tour": "#ffb347", "glow": "#ff8c1a", "contact": "#ffe2b0"},
+	"aurora": {"background": "#080c16", "land": "#18233a", "region": "#18233a", "border": "#2f4466",
+		"tour": ["#3ee6c4", "#4aa8ff", "#a06bff", "#ff5fa2", "#ffb347", "#3ee6c4"], "glow": None, "contact": "#ffffff"},
+	"paper": {"background": "#f7f5f0", "land": "#ddd8cc", "region": "#ddd8cc", "border": "#b9b2a3",
+		"tour": "#d1495b", "glow": "#d1495b", "contact": "#7a1f2b"},
+}
+
+
+def best_rows(run_dir: Path) -> list[dict]:
+	"""The tours of a tspn-benchmark run (raw.jsonl), or the best valid tour per instance of a campaign (runs.jsonl)."""
+	if (run_dir / "raw.jsonl").exists():
+		return [json.loads(line) for line in (run_dir / "raw.jsonl").read_text().splitlines() if line.strip()]
+	rows = [json.loads(line) for line in (run_dir / "runs.jsonl").read_text().splitlines() if line.strip()]
+	best: dict[str, dict] = {}
+	for row in rows:
+		if row.get("valid") and row.get("path") and (row["name"] not in best or row["length"] < best[row["name"]]["length"]):
+			best[row["name"]] = row
+	for name, row in best.items():
+		lower = max((r.get("lower_bound") or 0 for r in rows if r["name"] == name and r.get("complete")), default=0)
+		row["upper_bound"], row["lower_bound"] = row["length"], lower
+		row["final_relative_gap"] = (row["length"] - lower) / row["length"]
+		row["exact"] = row["final_relative_gap"] <= 1e-6
+		row.setdefault("solver_seconds", sum(r.get("process_seconds", 0) for r in rows if r["name"] == name))
+	return list(best.values())
+
+
+def _instance_name(scale: str, suffix: str) -> str:
+	return f"world-{scale}{'-' + suffix if suffix else ''}"
+
+
+def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path, style: str = "report",
+		latitudes: tuple[float, float] = (-57.0, 79.0), palette: str = "amber", fill_visits: bool = False) -> None:
+	"""One PNG per tour of the run: every Natural Earth feature, the regions and the tour.
+
+	``report`` titles the figure with length, status and time; ``banner`` draws
+	a dark, untitled map cropped to ``latitudes`` (``<name>-map.png``) and a
+	1584x396 LinkedIn banner preview at 2x with the map in the middle
+	(``<name>-banner.png``).
+	"""
 	import matplotlib
 
 	matplotlib.use("Agg")
 	import matplotlib.pyplot as plt
-	from matplotlib.collections import PolyCollection
+	from matplotlib.collections import LineCollection, PolyCollection
+	from matplotlib.colors import LinearSegmentedColormap
 
 	inputs = {case["name"]: case for case in json.loads((inputs_dir / "inputs.json").read_text())["instances"]}
-	rows = [json.loads(line) for line in (run_dir / "raw.jsonl").read_text().splitlines() if line.strip()]
+	rows = best_rows(run_dir)
 	by_scale = {path.name.split("_")[1]: path for path in archives}
 	for row in rows:
 		case = inputs.get(row["name"])
@@ -237,25 +308,107 @@ def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path) -> Non
 			continue
 		scale = case["meta"]["scale"]
 		dx, dy = case["meta"]["offset_m"]
-		taiwan = next((i for i, entry in enumerate(csv.DictReader((inputs_dir / f"polygons-{scale}.csv").open()))
-			if entry["adm0_a3"] == "TWN"), None)
-		fig, ax = plt.subplots(figsize=(16, 8.4), dpi=150)
+		background = []
 		if scale in by_scale:
 			stem = by_scale[scale].name.removesuffix(".zip")
 			with zipfile.ZipFile(by_scale[scale]) as archive:
-				background = [ring for rings in shapefile_rings(archive.read(f"{stem}.shp")) for ring in rings]
-			ax.add_collection(PolyCollection([[(x - dx, y - dy) for x, y in map(lambda p: equal_earth(*p), ring)]
-				for ring in background], facecolor="#ececec", edgecolor="#c8c8c8", linewidth=0.2, zorder=1))
-		regions = [[tuple(p) for p in polygon] for polygon in case["polygons"]]
+				background = [[(x - dx, y - dy) for x, y in map(lambda p: equal_earth(*p), ring)]
+					for rings in shapefile_rings(archive.read(f"{stem}.shp")) for ring in rings]
+		regions = [[tuple(p) for p in component] for region in case["polygons"] for component in region_components(region)]
+		xs, ys = zip(*[(p[0], p[1]) for p in path] + [tuple(path[0])])
+		if style == "banner":
+			colors = PALETTES[palette]
+			low, high = (equal_earth(0, latitude)[1] - dy for latitude in latitudes)
+			left, right = equal_earth(-180, 0)[0] - dx, equal_earth(180, 0)[0] - dx
+			aspect = (right - left) / (high - low)
+			fig = plt.figure(figsize=(aspect * 4, 4), dpi=300)
+			ax = fig.add_axes((0, 0, 1, 1))
+			fig.patch.set_facecolor(colors["background"])
+			ax.set_facecolor(colors["background"])
+			# Holes (Lesotho, the Vatican) are drawn over by their own features.
+			ax.add_collection(PolyCollection(background, facecolor=colors["land"], edgecolor="none", zorder=1))
+			ax.add_collection(PolyCollection(regions, facecolor=colors["region"], edgecolor=colors["border"],
+				linewidth=0.3, zorder=2))
+			if isinstance(colors["tour"], list):
+				# A gradient along the tour, from its westernmost contact.
+				start = min(range(len(xs) - 1), key=lambda i: xs[i])
+				ring = list(zip(xs[:-1], ys[:-1]))
+				ring = ring[start:] + ring[:start + 1]
+				segments, steps = [], []
+				for (ax0, ay0), (ax1, ay1) in zip(ring, ring[1:]):
+					pieces = max(1, int(math.dist((ax0, ay0), (ax1, ay1)) / 50_000))
+					for k in range(pieces):
+						t0, t1 = k / pieces, (k + 1) / pieces
+						segments.append([(ax0 + t0 * (ax1 - ax0), ay0 + t0 * (ay1 - ay0)), (ax0 + t1 * (ax1 - ax0), ay0 + t1 * (ay1 - ay0))])
+				lengths = [math.dist(*segment) for segment in segments]
+				total, run = sum(lengths), 0.0
+				for length in lengths:
+					steps.append((run + length / 2) / total)
+					run += length
+				cmap = LinearSegmentedColormap.from_list("tour", colors["tour"])
+				if fill_visits:
+					# Each country takes the tour's colour where the tour first meets it.
+					from shapely.geometry import LineString, Polygon as ShapelyPolygon
+
+					line = LineString(ring)
+					tinted, tints = [], []
+					for region in case["polygons"]:
+						components = [[tuple(p) for p in c] for c in region_components(region)]
+						first = math.inf
+						for component in components:
+							shape = ShapelyPolygon(component) if len(component) >= 3 else LineString(component)
+							meet = line.intersection(shape.buffer(1.0))
+							if not meet.is_empty:
+								points = [meet] if meet.geom_type == "Point" else list(getattr(meet, "geoms", [meet]))
+								first = min(first, min(line.project(g.representative_point()) if g.geom_type != "LineString"
+									else line.project(g.interpolate(0)) for g in points))
+						if math.isfinite(first):
+							tinted += components
+							tints += [cmap(first / line.length)] * len(components)
+					ax.add_collection(PolyCollection(tinted, facecolor=tints, edgecolor="none", alpha=0.32, zorder=2.5))
+				for width, alpha in ((5.0, 0.05), (3.0, 0.10), (1.8, 0.22), (0.8, 1.0)):
+					lines = LineCollection(segments, colors=cmap(steps), linewidths=width, alpha=alpha,
+						capstyle="round", joinstyle="round", zorder=3 if alpha < 1 else 4)
+					ax.add_collection(lines)
+			else:
+				for width, alpha in ((5.0, 0.06), (3.0, 0.12), (1.8, 0.25)):
+					ax.plot(xs, ys, color=colors["glow"], linewidth=width, alpha=alpha, solid_capstyle="round", zorder=3)
+				ax.plot(xs, ys, color=colors["tour"], linewidth=0.8, solid_capstyle="round", solid_joinstyle="round", zorder=4)
+			ax.scatter(xs[:-1], ys[:-1], s=1.6, color=colors["contact"], linewidths=0, zorder=5)
+			ax.set_xlim(left, right)
+			ax.set_ylim(low, high)
+			ax.set_aspect("equal")
+			ax.set_axis_off()
+			tag = f"{row['name']}-{palette}{'-fill' if fill_visits else ''}"
+			map_path = run_dir / f"{tag}-map.png"
+			fig.savefig(map_path, facecolor=colors["background"])
+			plt.close(fig)
+			# The banner preview: 1584x396 at 2x, the map centred at 90 % of the height.
+			image = plt.imread(map_path)
+			banner = plt.figure(figsize=(15.84, 3.96), dpi=200)
+			banner.patch.set_facecolor(colors["background"])
+			height = 0.9
+			width = height * aspect * 396 / 1584
+			holder = banner.add_axes(((1 - width) / 2, (1 - height) / 2, width, height))
+			holder.imshow(image)
+			holder.set_axis_off()
+			banner.savefig(run_dir / f"{tag}-banner.png", facecolor=colors["background"])
+			plt.close(banner)
+			print(f"figure: {run_dir / (tag + '-banner.png')}")
+			continue
+		taiwan = next((i for i, entry in enumerate(csv.DictReader((inputs_dir / f"polygons-{case['meta'].get('tag', scale)}.csv").open()))
+			if entry["adm0_a3"] == "TWN"), None)
+		fig, ax = plt.subplots(figsize=(16, 8.4), dpi=150)
+		ax.add_collection(PolyCollection(background, facecolor="#ececec", edgecolor="#c8c8c8", linewidth=0.2, zorder=1))
 		ax.add_collection(PolyCollection(regions, facecolor="#cfe0f1", edgecolor="#4a6f94", linewidth=0.35, zorder=2))
 		if taiwan is not None:
-			ax.add_collection(PolyCollection([regions[taiwan]], facecolor="#f2c14e", edgecolor="#8a6410", linewidth=0.8, zorder=3))
-		xs, ys = zip(*[(p[0], p[1]) for p in path] + [tuple(path[0])])
+			ax.add_collection(PolyCollection([[tuple(p) for p in c] for c in region_components(case["polygons"][taiwan])],
+				facecolor="#f2c14e", edgecolor="#8a6410", linewidth=0.8, zorder=3))
 		ax.plot(xs, ys, color="#c0392b", linewidth=0.9, zorder=4)
 		ax.scatter(xs[:-1], ys[:-1], s=3, color="#c0392b", zorder=5)
 		status = "ótimo provado" if row.get("exact") else f"factível, gap {100 * row['final_relative_gap']:.1f}%".replace(".", ",")
 		length = f"{row['upper_bound'] / 1000:,.0f}".replace(",", ".")
-		ax.set_title(f"TSPN, {len(regions)} países (Natural Earth 1:{scale}, Equal Earth): "
+		ax.set_title(f"TSPN, {len(case['polygons'])} países (Natural Earth 1:{scale}, Equal Earth): "
 			f"{length} km, {status}, {row['solver_seconds']:.0f} s", fontsize=11)
 		ax.set_aspect("equal")
 		ax.autoscale_view()
@@ -271,11 +424,23 @@ def main(argv: Sequence[str] | None = None) -> int:
 	parser.add_argument("archives", nargs="+", type=Path, help="ne_<scale>_admin_0_countries.zip files")
 	parser.add_argument("--output", type=Path, required=True, help="directory for inputs.json, CSVs and manifest")
 	parser.add_argument("--tolerance-km", type=float, default=20.0, help="Douglas-Peucker tolerance (default 20 km)")
+	parser.add_argument("--min-part-km2", type=float, default=1000.0,
+		help="keep the parts (exterior rings) of a country of at least this area, and its largest (default 1000)")
+	parser.add_argument("--min-island-km2", type=float, default=5000.0,
+		help="leave out island countries whose kept area is below this (default 5000)")
+	parser.add_argument("--largest-ring-only", action="store_true",
+		help="one ring per country and no island filter (the first version)")
+	parser.add_argument("--suffix", default="", help="appended to the instance names (world-<scale>-<suffix>)")
 	parser.add_argument("--figure", type=Path, metavar="RUN",
 		help="draw the tours of a tspn-benchmark run directory over the map (no conversion)")
+	parser.add_argument("--style", choices=("report", "banner"), default="report", help="figure style")
+	parser.add_argument("--palette", choices=tuple(PALETTES), default="amber", help="banner colours")
+	parser.add_argument("--fill-visits", action="store_true",
+		help="gradient palettes: tint each country with the tour colour where the tour first meets it")
 	args = parser.parse_args(argv)
 	if args.figure:
-		draw_tours(args.archives, args.output.resolve(), args.figure.resolve())
+		draw_tours(args.archives, args.output.resolve(), args.figure.resolve(), args.style, palette=args.palette,
+			fill_visits=args.fill_visits)
 		return 0
 	tolerance = args.tolerance_km * 1000
 	output = args.output.resolve()
@@ -283,32 +448,48 @@ def main(argv: Sequence[str] | None = None) -> int:
 	instances, sources = [], []
 	for path in args.archives:
 		scale = path.name.split("_")[1]
-		entries, polygons = convert_archive(path, tolerance)
-		min_x = min(x for polygon in polygons for x, _ in polygon)
-		min_y = min(y for polygon in polygons for _, y in polygon)
-		polygons = [[[x - min_x, y - min_y] for x, y in polygon] for polygon in polygons]
-		name = f"world-{scale}"
-		instances.append({"name": name, "polygons": polygons, "vertex_count": sum(map(len, polygons)),
-			"meta": {"scale": scale, "offset_m": [min_x, min_y]}})
-		with (output / f"polygons-{scale}.csv").open("w", encoding="utf-8", newline="") as file:
+		tag = scale + (f"-{args.suffix}" if args.suffix else "")
+		entries, regions = convert_archive(path, tolerance, args.min_part_km2, args.min_island_km2, args.largest_ring_only)
+		points = [p for region in regions for component in region_components(region) for p in component]
+		min_x = min(x for x, _ in points)
+		min_y = min(y for _, y in points)
+		def shift(polygon):
+			return [[x - min_x, y - min_y] for x, y in polygon]
+		regions = [shift(region) if len(region_components(region)) == 1 and region is region_components(region)[0]
+			else [shift(component) for component in region] for region in regions]
+		name = _instance_name(scale, args.suffix)
+		instances.append({"name": name, "polygons": regions, "vertex_count": len(points),
+			"meta": {"scale": scale, "tag": tag, "offset_m": [min_x, min_y]}})
+		with (output / f"polygons-{tag}.csv").open("w", encoding="utf-8", newline="") as file:
 			writer = csv.DictWriter(file, ["polygon_index", *entries[0]], lineterminator="\n")
 			writer.writeheader()
 			for index, entry in enumerate(entries):
 				writer.writerow({"polygon_index": index, **entry})
 		sources.append({"scale": scale, "file": path.name, "url": SOURCE_URL.format(scale=scale),
 			"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "countries": len(entries),
-			"vertices": instances[-1]["vertex_count"], "taiwan_index": next(
-				(i for i, e in enumerate(entries) if e["adm0_a3"] == "TWN"), None)})
-		print(f"{name}: {len(entries)} countries, {instances[-1]['vertex_count']} vertices, "
+			"components": sum(len(region_components(r)) for r in regions), "vertices": len(points),
+			"taiwan_index": next((i for i, e in enumerate(entries) if e["adm0_a3"] == "TWN"), None)})
+		print(f"{name}: {len(entries)} countries, {sources[-1]['components']} components, {len(points)} vertices, "
 			f"Taiwan at index {sources[-1]['taiwan_index']}")
-	formulation = ("TSPN, free cyclic order, no fixed point; one region per country (largest ring), "
+	regions_text = ("largest ring" if args.largest_ring_only else
+		f"union of parts of at least {args.min_part_km2:g} km2; island countries below {args.min_island_km2:g} km2 left out")
+	formulation = (f"TSPN, free cyclic order, no fixed point; one region per country ({regions_text}), "
 		"Equal Earth EPSG:8857 metres, Euclidean length in the projected plane")
-	(output / "inputs.json").write_text(json.dumps({"formulation": formulation, "instances": instances}))
-	manifest = {"formulation": formulation, "source": "Natural Earth 5.1.1 admin-0 countries (public domain)",
-		"selection": "ADMIN == SOVEREIGNT and TYPE != Indeterminate, plus PSX and SAH",
-		"projection": "EPSG:8857 Equal Earth (WGS 84), translated by the bounding-box corner",
-		"tolerance_m": tolerance, "archives": sources}
-	(output / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+	inputs_path = output / "inputs.json"
+	previous = json.loads(inputs_path.read_text())["instances"] if inputs_path.exists() else []
+	names = {case["name"] for case in instances}
+	merged = [case for case in previous if case["name"] not in names] + instances
+	inputs_path.write_text(json.dumps({"formulation": "TSPN, free cyclic order, no fixed point (see manifest.json)",
+		"instances": merged}))
+	manifest_path = output / "manifest.json"
+	manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+	manifest.setdefault("source", "Natural Earth 5.1.1 admin-0 countries (public domain)")
+	manifest.setdefault("selection", "ADMIN == SOVEREIGNT and TYPE != Indeterminate, plus PSX and SAH")
+	manifest.setdefault("projection", "EPSG:8857 Equal Earth (WGS 84), translated by the bounding-box corner")
+	manifest.setdefault("instances", {})
+	for case, source in zip(instances, sources):
+		manifest["instances"][case["name"]] = {"formulation": formulation, "tolerance_m": tolerance, **source}
+	manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
 	return 0
 
 
