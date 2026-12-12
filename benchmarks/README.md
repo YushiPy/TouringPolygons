@@ -383,6 +383,35 @@ Veja o [contrato e as tolerâncias](../docs/algorithms/unordered-tpp.md#referên
 validações independentes dos caminhos. Uma execução curta de `free-order-run`
 pode terminar por tempo/chamadas; consulte `exact`, limites e `termination`.
 
+## Mapa-múndi (TSPN com países)
+
+`tpp.py world-countries` monta, a partir dos ZIPs admin-0 countries do Natural
+Earth 5.1.1 (domínio público, `naciscdn.org/naturalearth/<escala>/cultural/`),
+uma instância TSPN por escala para `tspn-benchmark --inputs`: ciclo fechado,
+ordem livre, sem ponto fixo. Cada país é a feição-sede da sua soberania
+(`ADMIN == SOVEREIGNT`, sem as `Indeterminate`, como a Antártida), mais
+Palestina e Saara Ocidental; Taiwan é unidade própria no ponto de vista padrão
+do Natural Earth; dependências ficam fora. Como em `suites/br-estados`, fica só
+o maior anel de cada país (ilhas, exclaves e buracos saem), projetado em Equal
+Earth (EPSG:8857) e simplificado por Douglas–Peucker com topologia preservada
+(20 km por padrão). São 171 países em 1:110m e 200 em 1:50m e 1:10m. O tour
+minimiza o comprimento euclidiano no plano da projeção, não o geodésico, e o
+mapa é cortado no antimeridiano: o tour não atravessa o Pacífico por ali.
+
+```bash
+mkdir -p benchmarks/workspace/regions/natural-earth-5.1
+curl -fL -o benchmarks/workspace/regions/natural-earth-5.1/ne_50m_admin_0_countries.zip https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs
+TPP_CXX_STANDARD=23 python3 benchmarks/tpp.py tspn-benchmark --solver ours --inputs benchmarks/workspace/runs/world-countries/inputs/inputs.json --output benchmarks/workspace/runs/world-countries/tspn-60s --seconds 60 --external-timeout 90 --repetitions 1 --cycle-optimization cache --cycle-optimization features --cycle-optimization root --cycle-optimization interval
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --figure benchmarks/workspace/runs/world-countries/tspn-60s
+```
+
+A conversão grava `inputs.json`, `polygons-<escala>.csv` (código, nome, anel
+escolhido, vértices, tolerância, reparo) e `manifest.json` (SHA-256 dos ZIPs).
+`--figure` desenha cada tour da execução sobre todas as feições da fonte.
+Em 60 s o B&B não fecha nenhuma escala (gap de 13 % a 23 % em 12/12/2026);
+o tour é factível e validado, não ótimo.
+
 ## Campanha sintética
 
 ```bash

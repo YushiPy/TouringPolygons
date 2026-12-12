@@ -365,6 +365,8 @@ GROUPS: dict[str, dict[str, Command]] = {
 		"generate-matrix": Command("NAME PBF ARGS...", "Create a reproducible OpenStreetMap campaign.",
 			lambda argv: command_generate_matrix(argv)),
 		"convert-paula": Command("NAME ARGS...", "Import 235 Paula cases with a bbox-center depot.", module("convert_paula")),
+		"world-countries": Command("ZIP... --output DIR", "TSPN inputs from Natural Earth admin-0 countries (one region per country, Equal Earth).",
+			module("world_countries")),
 		"paula-campaign": Command("[--detach] ...", "Long TSPN campaign on Paula's cases: seeded ILS runs, then a certifying B&B (resumable).",
 			module("paula_campaign")),
 		"status": Command("NAME", "Show generation and benchmark progress.", lambda argv: command_status(argv)),
