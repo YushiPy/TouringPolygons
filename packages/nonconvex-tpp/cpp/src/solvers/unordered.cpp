@@ -38,6 +38,24 @@ namespace {
 	constexpr size_t none = std::numeric_limits<size_t>::max();
 
 	using Element = SequenceElement;
+	// A region: one or more simple polygons (or points and segments), visited
+	// when the path meets any of them. A one-component region is a polygon.
+	using Region = std::vector<Polygon>;
+	// The closest component; ties keep the earliest contact along the path.
+	Contact region_contact(const Polygon &path, const Region &region, double tolerance) {
+		Contact best = contact(path, region.front(), tolerance);
+		for (size_t c = 1; c < region.size(); ++c) {
+			const auto found = contact(path, region[c], tolerance);
+			if (found.distance < best.distance || (found.distance == best.distance && found.position < best.position)) best = found;
+		}
+		return best;
+	}
+	std::vector<Region> single_component_regions(const std::vector<Polygon> &polygons) {
+		std::vector<Region> regions;
+		regions.reserve(polygons.size());
+		for (const auto &polygon : polygons) regions.push_back({polygon});
+		return regions;
+	}
 	// A parent's relaxed contacts and feature tuple, shared by its children as
 	// their starting proposal: each child adds only its own new contact. The
 	// ledger counts the live bytes once per family for the frontier's budget.
@@ -517,12 +535,15 @@ namespace {
     };
 
     // Identifies the normalized instance a checkpoint was written for.
-    uint64_t instance_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Polygon> &input,bool cycle) {
+    uint64_t instance_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Region> &input,bool cycle) {
         uint64_t hash=1469598103934665603ULL;
         auto mix=[&](uint64_t value){for(int i=0;i<8;++i){hash^=(value>>(8*i))&0xff;hash*=1099511628211ULL;}};
         auto real=[&](double value){mix(std::bit_cast<uint64_t>(value));};
         mix(cycle);real(start.x);real(start.y);real(target.x);real(target.y);mix(input.size());
-        for(const auto &polygon:input){mix(polygon.size());for(auto v:polygon){real(v.x);real(v.y);}}
+        for(const auto &region:input) {
+            if(region.size()!=1){mix(~uint64_t(0));mix(region.size());}
+            for(const auto &polygon:region){mix(polygon.size());for(auto v:polygon){real(v.x);real(v.y);}}
+        }
         return hash;
     }
     // Open subtrees (bound and packed sequence) and the incumbent, all in the
@@ -907,7 +928,7 @@ namespace tpp {
 		return out;
 	}
 	static UnorderedTppSolveResult solve_normalized_unordered_tpp(
-		const Vector2 &start, const Vector2 &target, const std::vector<Polygon> &input,
+		const Vector2 &start, const Vector2 &target, const std::vector<Region> &input,
 		const UnorderedTppSolveOptions &options, bool cycle, PortfolioControl *control = nullptr
 	) {
 		const auto began = std::chrono::steady_clock::now();
@@ -920,7 +941,12 @@ namespace tpp {
 		result.threads = options.threads;
         result.sequence_storage = options.sequence_storage;
         size_t input_max_vertices = 0;
-        for (const auto &polygon : input) input_max_vertices = std::max(input_max_vertices,polygon.size());
+        // A region's pieces are at most its total vertex count (each component's minus two).
+        for (const auto &region : input) {
+            size_t vertices = 0;
+            for (const auto &polygon : region) vertices += polygon.size();
+            input_max_vertices = std::max(input_max_vertices,vertices);
+        }
         const size_t index_bytes = sequence_index_bytes(input.size(),input_max_vertices);
         result.node_index_bits = 8*(options.sequence_storage==UnorderedSequenceStorage::Native?sizeof(size_t):index_bytes);
         switch(options.sequence_storage) {
@@ -946,31 +972,46 @@ namespace tpp {
 				"without portfolio or trace, and a positive checkpoint interval.");
 		if (subtree_worker && options.sequence_storage != UnorderedSequenceStorage::Packed)
 			throw std::logic_error("Subtree threads keep packed sequences.");
-		std::vector<Polygon> polygons = input, hulls;
+		// components: every region in full (visits, pieces, hulls). polygons: its
+		// largest component, which the primal heuristics use; any path they
+		// build is accepted only after the visit check on the full regions.
+		std::vector<Region> components = input;
+		std::vector<Polygon> polygons, hulls;
 		double normalization_error = 0;
-		for (auto &p : polygons) {
-			const double duplicate_tolerance = options.feasibility_tolerance * 1e-4;
-			Polygon cleaned;
-			for (auto v : p) {
-				if (!cleaned.empty() && cleaned.back().distance_to(v) <= duplicate_tolerance)
-					normalization_error += 2 * cleaned.back().distance_to(v);
-				else cleaned.push_back(v);
+		for (auto &region : components) {
+			if (region.empty()) throw std::invalid_argument("Expected nonempty regions.");
+			double largest_area = -1;
+			size_t largest = 0;
+			Polygon all_vertices;
+			for (size_t component = 0; component < region.size(); ++component) {
+				auto &p = region[component];
+				const double duplicate_tolerance = options.feasibility_tolerance * 1e-4;
+				Polygon cleaned;
+				for (auto v : p) {
+					if (!cleaned.empty() && cleaned.back().distance_to(v) <= duplicate_tolerance)
+						normalization_error += 2 * cleaned.back().distance_to(v);
+					else cleaned.push_back(v);
+				}
+				p = std::move(cleaned);
+				if (p.size() > 1 && p.front().distance_to(p.back()) <= duplicate_tolerance) {
+					normalization_error += 2 * p.front().distance_to(p.back());
+					p.pop_back();
+				}
+				if (p.empty() || !std::all_of(p.begin(), p.end(), [](auto v) { return v.is_finite(); }))
+					throw std::invalid_argument("Expected finite points, segments or simple polygons.");
+				double area = 0;
+				for (size_t i = 0; i < p.size(); ++i) area += (p[i] - p[0]).cross(p[(i + 1) % p.size()] - p[0]);
+				if (p.size() >= 3 && area == 0) throw std::invalid_argument("Zero-area polygon.");
+				if (area < 0) std::reverse(p.begin(), p.end());
+				if (std::abs(area) > largest_area) { largest_area = std::abs(area); largest = component; }
+				all_vertices.insert(all_vertices.end(), p.begin(), p.end());
+				result.polygon_vertices_total += p.size();
+				result.polygon_vertices_min = std::min(result.polygon_vertices_min, p.size());
+				result.polygon_vertices_max = std::max(result.polygon_vertices_max, p.size());
 			}
-			p = std::move(cleaned);
-			if (p.size() > 1 && p.front().distance_to(p.back()) <= duplicate_tolerance) {
-				normalization_error += 2 * p.front().distance_to(p.back());
-				p.pop_back();
-			}
-			if (p.empty() || !std::all_of(p.begin(), p.end(), [](auto v) { return v.is_finite(); }))
-				throw std::invalid_argument("Expected finite points, segments or simple polygons.");
-			double area = 0;
-			for (size_t i = 0; i < p.size(); ++i) area += (p[i] - p[0]).cross(p[(i + 1) % p.size()] - p[0]);
-			if (p.size() >= 3 && area == 0) throw std::invalid_argument("Zero-area polygon.");
-			if (area < 0) std::reverse(p.begin(), p.end());
-			hulls.push_back(convex_hull(p));
-			result.polygon_vertices_total += p.size();
-			result.polygon_vertices_min = std::min(result.polygon_vertices_min, p.size());
-			result.polygon_vertices_max = std::max(result.polygon_vertices_max, p.size());
+			// The hull of every component: a convex superset, hence a relaxation.
+			hulls.push_back(convex_hull(region.size() == 1 ? region.front() : all_vertices));
+			polygons.push_back(region[largest]);
 		}
 		result.preprocessing_seconds = duration(preprocessing_began);
 		const auto heuristic_began = std::chrono::steady_clock::now();
@@ -979,9 +1020,13 @@ namespace tpp {
 			: std::lgamma(static_cast<double>(n) + 1.0) / std::log(2.0);
 		const double eps = options.feasibility_tolerance;
 		std::vector<PreparedContactPolygon> visit_polygons;
+		// Component c of region j is visit_polygons[component_offset[j] + c].
+		std::vector<size_t> component_offset(n + 1, 0);
+		for (size_t j = 0; j < n; ++j) component_offset[j + 1] = component_offset[j] + components[j].size();
+		const size_t component_count = component_offset[n];
 		if(options.prepared_visit_queries) {
-			visit_polygons.reserve(n);
-			for(const auto &p:polygons)visit_polygons.emplace_back(p);
+			visit_polygons.reserve(component_count);
+			for(const auto &region:components)for(const auto &p:region)visit_polygons.emplace_back(p);
 		}
 		PreparedContactPath visit_segments;
         SegmentContactCache segment_cache;
@@ -1006,8 +1051,19 @@ namespace tpp {
 			++result.visit_query_evaluations;
 			// The anchor is a point of region j, so its distance bounds the
 			// region's from above and lets the scan skip far segments.
-			const auto found=options.prepared_visit_queries?(options.segment_visit_cache?segment_cache.query(visit_segments,visit_polygons[j],j,n,eps,
-				options.visit_upper_bounds?path_point_distance(visit_segments,visit_anchors[j]):INFINITY):contact(visit_segments,visit_polygons[j],eps)):contact(path,polygons[j],eps);
+			const double upper=options.prepared_visit_queries&&options.segment_visit_cache&&options.visit_upper_bounds
+				?path_point_distance(visit_segments,visit_anchors[j]):INFINITY;
+			auto component_contact=[&](size_t c) {
+				const size_t k=component_offset[j]+c;
+				return options.prepared_visit_queries?(options.segment_visit_cache?segment_cache.query(visit_segments,visit_polygons[k],k,component_count,eps,
+					upper):contact(visit_segments,visit_polygons[k],eps)):contact(path,components[j][c],eps);
+			};
+			// The closest component (ties: the earliest along the path), as region_contact.
+			auto found=component_contact(0);
+			for(size_t c=1;c<components[j].size();++c) {
+				const auto other=component_contact(c);
+				if(other.distance<found.distance||(other.distance==found.distance&&other.position<found.position))found=other;
+			}
 			if(options.prepared_visit_queries)visit_contacts[j]=found;
 			if(found.distance>0)visit_anchors[j]=found.polygon_point;
 			return found;
@@ -1072,13 +1128,18 @@ namespace tpp {
 		std::vector<std::vector<Polygon>> pieces(n);
 		auto prepare_pieces = [&](size_t polygon_index) {
 			if (!pieces[polygon_index].empty()) return;
-			if (polygons[polygon_index].size() <= 2) {
-				pieces[polygon_index].push_back(polygons[polygon_index]);
+			const auto &region = components[polygon_index];
+			if (region.size() == 1 && region.front().size() <= 2) {
+				pieces[polygon_index].push_back(region.front());
 				return;
 			}
-			for (auto piece : decompose_polygon(polygons[polygon_index])) {
-				piece = convex_hull(std::move(piece));
-				if (piece.size() >= 3) pieces[polygon_index].push_back(std::move(piece));
+			// The pieces of all components are alternatives: visiting one visits the region.
+			for (const auto &component : region) {
+				if (component.size() <= 2) { pieces[polygon_index].push_back(component); continue; }
+				for (auto piece : decompose_polygon(component)) {
+					piece = convex_hull(std::move(piece));
+					if (piece.size() >= 3) pieces[polygon_index].push_back(std::move(piece));
+				}
 			}
 			if (pieces[polygon_index].empty()) throw std::runtime_error("Empty convex decomposition.");
 			++result.decomposed_polygons;
@@ -1516,12 +1577,12 @@ namespace tpp {
 				// between the fixed contacts around them: the same B&B on the
 				// window's regions, with the window as initial path.
 				auto reorder_positions=[&](Tour &t,size_t first,size_t count) {
-					std::vector<Polygon> regions;regions.reserve(count);
+					std::vector<Region> regions;regions.reserve(count);
 					std::vector<size_t> indices;indices.reserve(count);
 					Polygon window{before(t,first)};
 					for(size_t i=0;i<count;++i) {
 						const size_t k=(first+i)%n;
-						regions.push_back(polygons[t.order[k]]);indices.push_back(t.order[k]);window.push_back(t.point[k]);
+						regions.push_back(components[t.order[k]]);indices.push_back(t.order[k]);window.push_back(t.point[k]);
 					}
 					window.push_back(after(t,(first+count-1)%n));
 					const double old_length=path_length(window);
@@ -1545,7 +1606,7 @@ namespace tpp {
 							Polygon touch_points(count);
 							bool assigned=true;
 							for(size_t i=0;i<count&&assigned;++i) {
-								const auto c=contact(solved.path,regions[i],eps);
+								const auto c=region_contact(solved.path,regions[i],eps);
 								if(!(c.distance<=eps)){assigned=false;break;}
 								const size_t segment=std::min<size_t>(size_t(std::floor(c.position)),solved.path.size()-2);
 								const double rate=std::clamp(c.position-double(segment),0.0,1.0);
@@ -1738,11 +1799,11 @@ namespace tpp {
 					const Polygon left(path.begin(), path.begin() + first);
 					const Polygon right(path.begin() + last + 1, path.end());
 					const Polygon window(path.begin() + first - 1, path.begin() + last + 2);
-					std::vector<Polygon> regions;
+					std::vector<Region> regions;
 					for (size_t j = 0; j < n; ++j) {
-						const bool outside = (left.size() > 1 && contact(left, polygons[j], eps).distance <= eps)
-							|| (right.size() > 1 && contact(right, polygons[j], eps).distance <= eps);
-						if (!outside) regions.push_back(polygons[j]);
+						const bool outside = (left.size() > 1 && region_contact(left, components[j], eps).distance <= eps)
+							|| (right.size() > 1 && region_contact(right, components[j], eps).distance <= eps);
+						if (!outside) regions.push_back(components[j]);
 					}
 					// Incidental visits can make a window larger than its contacts;
 					// keep each subproblem small enough to stay cheap.
@@ -2443,8 +2504,8 @@ namespace tpp {
 				const Polygon start_point_path{start, start}, target_point_path{target, target};
 				double endpoint_sum = -1;
 				for (size_t j = 0; j < n; ++j) {
-					const double score = contact(start_point_path, polygons[j], 0).distance
-						+ contact(target_point_path, polygons[j], 0).distance;
+					const double score = region_contact(start_point_path, components[j], 0).distance
+						+ region_contact(target_point_path, components[j], 0).distance;
 					if (score > endpoint_sum) { endpoint_sum = score; chosen = j; }
 				}
 			}
@@ -2978,7 +3039,7 @@ namespace tpp {
 	}
 
 	static UnorderedTppSolveResult solve_unordered(
-		const Vector2 &start, const Vector2 &target, const std::vector<Polygon> &input,
+		const Vector2 &start, const Vector2 &target, const std::vector<Region> &input,
 		const UnorderedTppSolveOptions &options, bool cycle, PortfolioControl *control = nullptr
 	) {
 		const auto began = std::chrono::steady_clock::now();
@@ -2999,7 +3060,10 @@ namespace tpp {
 			maximum.y = std::max(maximum.y, point.y);
 		};
 		include(target);
-		for (const auto &polygon : input) for (auto point : polygon) include(point);
+		for (const auto &region : input) {
+			if (region.empty()) throw std::invalid_argument("Expected nonempty regions.");
+			for (const auto &polygon : region) for (auto point : polygon) include(point);
+		}
 		if (options.initial_path) {
 			const auto &path = *options.initial_path;
 			if (path.size() < 2 || !std::all_of(path.begin(), path.end(), [](auto point) { return point.is_finite(); })
@@ -3009,9 +3073,9 @@ namespace tpp {
 			auto snapped = path;
 			if (cycle) snapped.back()=snapped.front();
 			else {snapped.front() = start; snapped.back() = target;}
-			if (!std::all_of(input.begin(), input.end(), [&](const auto &polygon) {
-				if (polygon.empty()) throw std::invalid_argument("Expected nonempty regions.");
-				return contact(snapped, polygon, options.feasibility_tolerance).distance <= options.feasibility_tolerance;
+			if (!std::all_of(input.begin(), input.end(), [&](const auto &region) {
+				for (const auto &polygon : region) if (polygon.empty()) throw std::invalid_argument("Expected nonempty regions.");
+				return region_contact(snapped, region, options.feasibility_tolerance).distance <= options.feasibility_tolerance;
 			})) throw std::invalid_argument("Initial path does not visit every polygon.");
 		}
 		const Vector2 center{minimum.x / 2 + maximum.x / 2, minimum.y / 2 + maximum.y / 2};
@@ -3019,8 +3083,8 @@ namespace tpp {
 		if (!std::isfinite(scale)) throw std::invalid_argument("Coordinate range is too large.");
 		const double divisor = scale > 0 ? scale : 1;
 		auto normalize = [&](Vector2 point) { return (point - center) / divisor; };
-		std::vector<Polygon> polygons = input;
-		for (auto &polygon : polygons) for (auto &point : polygon) point = normalize(point);
+		std::vector<Region> polygons = input;
+		for (auto &region : polygons) for (auto &polygon : region) for (auto &point : polygon) point = normalize(point);
 
 		auto normalized_options = options;
 		if (normalized_options.initial_path) {
@@ -3093,14 +3157,19 @@ namespace tpp {
 			}
 		}
 		auto covered = [&](const Polygon &path) {
-			return std::all_of(input.begin(), input.end(), [&](const auto &polygon) {
-				return contact(path, polygon, options.feasibility_tolerance).distance <= options.feasibility_tolerance;
+			return std::all_of(input.begin(), input.end(), [&](const auto &region) {
+				return region_contact(path, region, options.feasibility_tolerance).distance <= options.feasibility_tolerance;
 			});
 		};
 		if (!covered(result.path)) {
-			for (const auto &polygon : input) {
-				const auto missing = contact(result.path, polygon, options.feasibility_tolerance);
+			for (const auto &region : input) {
+				const auto missing = region_contact(result.path, region, options.feasibility_tolerance);
 				if (missing.distance <= options.feasibility_tolerance) continue;
+				// The component closest to the path, whose point the detour reaches.
+				const auto &polygon = *std::min_element(region.begin(), region.end(), [&](const auto &a, const auto &b) {
+					return contact(result.path, a, options.feasibility_tolerance).distance
+						< contact(result.path, b, options.feasibility_tolerance).distance;
+				});
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(missing.position))), result.path.size() - 2);
 				const double rate = std::clamp(missing.position - segment, 0.0, 1.0);
 				const auto point = result.path[segment]
@@ -3129,7 +3198,7 @@ namespace tpp {
 			result.order.clear();
 			std::vector<std::pair<double, size_t>> visits;
 			for (size_t i = 0; i < input.size(); ++i)
-				visits.emplace_back(contact(result.path, input[i], options.feasibility_tolerance).position, i);
+				visits.emplace_back(region_contact(result.path, input[i], options.feasibility_tolerance).position, i);
 			std::sort(visits.begin(), visits.end());
 			for (auto [position, index] : visits) result.order.push_back(index);
 		}
@@ -3159,7 +3228,7 @@ namespace tpp {
 
 
     static UnorderedTppSolveResult solve_portfolio(const Vector2 &start,const Vector2 &target,
-            const std::vector<Polygon> &polygons,const UnorderedTppSolveOptions &options,bool cycle) {
+            const std::vector<Region> &polygons,const UnorderedTppSolveOptions &options,bool cycle) {
 #ifdef __EMSCRIPTEN__
         throw std::invalid_argument("Cooperative portfolio requires a native threaded build.");
 #else
@@ -3230,27 +3299,38 @@ namespace tpp {
 #endif
     }
 
+	UnorderedTppSolveResult tpp_nonconvex_unordered_solve_regions(const Vector2 &start, const Vector2 &target,
+		const std::vector<std::vector<Polygon>> &regions, const UnorderedTppSolveOptions &options) {
+		return options.portfolio?solve_portfolio(start,target,regions,options,false)
+            :solve_unordered(start,target,regions,options,false);
+	}
 	UnorderedTppSolveResult tpp_nonconvex_unordered_solve(const Vector2 &start, const Vector2 &target,
 		const std::vector<Polygon> &polygons, const UnorderedTppSolveOptions &options) {
-		return options.portfolio?solve_portfolio(start,target,polygons,options,false)
-            :solve_unordered(start,target,polygons,options,false);
+		return tpp_nonconvex_unordered_solve_regions(start,target,single_component_regions(polygons),options);
 	}
 	UnorderedTppSolveResult tpp_nonconvex_tspn_solve(const std::vector<Polygon> &polygons,
 		const UnorderedTppSolveOptions &options) {
 		if (!polygons.empty() && polygons.front().empty()) throw std::invalid_argument("Empty polygon.");
+		return tpp_nonconvex_tspn_solve_regions(single_component_regions(polygons),options);
+	}
+	UnorderedTppSolveResult tpp_nonconvex_tspn_solve_regions(const std::vector<std::vector<Polygon>> &polygons,
+		const UnorderedTppSolveOptions &options) {
+		if (!polygons.empty() && (polygons.front().empty() || polygons.front().front().empty()))
+			throw std::invalid_argument("Empty polygon.");
 		// A tour visits every point region, so it passes through the point.
 		// Rotated to start there it is a closed endpoint path p -> p through
 		// the other regions, of the same length, and every such path is a tour.
 		// The endpoint search, which also accepts points and segments, therefore
 		// solves these instances exactly; the others keep the positive-area
-		// cycle contract below.
+		// cycle contract below. A point region has a single one-point component.
 		std::optional<size_t> anchor;
 		for(size_t i=0;i<polygons.size()&&!anchor;++i)
-			if(!polygons[i].empty()&&polygons[i].front().is_finite()&&std::all_of(polygons[i].begin(),polygons[i].end(),
-				[&](Vector2 v){return v.x==polygons[i].front().x&&v.y==polygons[i].front().y;}))anchor=i;
+			if(polygons[i].size()==1&&!polygons[i][0].empty()&&polygons[i][0].front().is_finite()
+				&&std::all_of(polygons[i][0].begin(),polygons[i][0].end(),
+				[&](Vector2 v){return v.x==polygons[i][0].front().x&&v.y==polygons[i][0].front().y;}))anchor=i;
 		if(anchor&&polygons.size()>=2&&options.cycle_point_anchor) {
-			const Vector2 point=polygons[*anchor].front();
-			std::vector<Polygon> rest;rest.reserve(polygons.size()-1);
+			const Vector2 point=polygons[*anchor][0].front();
+			std::vector<Region> rest;rest.reserve(polygons.size()-1);
 			for(size_t i=0;i<polygons.size();++i)if(i!=*anchor)rest.push_back(polygons[i]);
 			auto anchored=options;
 			if(options.initial_path) {
@@ -3280,7 +3360,7 @@ namespace tpp {
 			result.cycle_point_anchor=*anchor;
 			return result;
 		}
-		const Vector2 seed=polygons.empty()?Vector2{}:polygons.front().front();
+		const Vector2 seed=polygons.empty()?Vector2{}:polygons.front().front().front();
 		return options.portfolio?solve_portfolio(seed,seed,polygons,options,true)
             :solve_unordered(seed,seed,polygons,options,true);
 	}

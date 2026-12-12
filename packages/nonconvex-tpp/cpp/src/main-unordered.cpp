@@ -112,6 +112,7 @@ int main(int argc, char **argv) {
 		tpp::UnorderedTppSolveOptions options;
 		bool read_initial_path = false;
 		bool cycle = false;
+		bool regions_input = false;
         bool explicit_strategy = false;
 		for (int i = 1; i < argc; ++i) {
 			const std::string flag = argv[i];
@@ -119,6 +120,7 @@ int main(int argc, char **argv) {
 				std::cout << "Usage: tpp-unordered [--cycle] [--cycle-optimization cache|dual|features|lazy|root|branch|one-tree|learn|memo|bound-first|dual-screen|interval|share-bounds|proposal-bound|primal-starts] [--portfolio | --portfolio-no-sharing | --search-strategy best-bound|dfs-bfs] [--sequence-storage native|packed|deltas] [--threads N] [--absolute-gap N] [--relative-gap N] [--feasibility-tolerance N] [--oracle-relative-gap N] [--dive-interval N] [--endpoint-sum-root] [--detour-root] [--bidirectional-initial] [--sampled-perimeter-initial] [--convex-initial-refinement] [--initial-path] [--trace] [--oracle-capture FILE [--oracle-capture-every K] [--oracle-capture-min-seconds S]] [--progress-interval SECONDS]\n"
 					<< "stdin: sx sy tx ty polygon_count max_calls max_seconds, then each polygon's vertex count and coordinates. With --initial-path, append path point count and coordinates, including endpoints.\n";
 				std::cout << "--cycle solves TSPN: input endpoints are ignored; output and any initial path must be closed.\n";
+				std::cout << "--regions: each region is its component count, then each component's vertex count and coordinates; a path visits a region when it meets any component.\n";
 				std::cout << "--no-oracle-dispatch-cache repeats exact polygon-pair classification for an ablation.\n";
 				std::cout << "--no-oracle-interval-geometry-cache repeats normalized rational-to-double conversion for an ablation.\n";
 				std::cout << "--no-prepared-visits repeats polygon/path preparation and contact queries for an ablation.\n";
@@ -150,6 +152,7 @@ int main(int argc, char **argv) {
                 continue;
             }
 			if (flag == "--cycle") {cycle = true; continue;}
+			if (flag == "--regions") {regions_input = true; continue;}
 			if (flag == "--no-oracle-dispatch-cache") {options.oracle_dispatch_cache=false;continue;}
 			if (flag == "--no-oracle-interval-geometry-cache") {options.oracle_interval_geometry_cache=false;continue;}
 			if (flag == "--borrow-oracle-geometry") {options.oracle_borrow_geometry=true;continue;}
@@ -377,12 +380,19 @@ int main(int argc, char **argv) {
 		options.stop_requested = [] { return interrupted.test(std::memory_order_relaxed); };
 		if (!(std::cin >> start.x >> start.y >> target.x >> target.y >> n >> options.max_calls >> options.max_seconds))
 			throw std::invalid_argument("Expected sx sy tx ty polygon_count max_calls max_seconds.");
-		std::vector<std::vector<Vector2>> polygons(n);
-		for (auto &p : polygons) {
+		std::vector<std::vector<std::vector<Vector2>>> regions(n);
+		auto read_polygon = [](std::vector<Vector2> &p) {
 			size_t m;
 			if (!(std::cin >> m)) throw std::invalid_argument("Expected vertex count.");
 			p.resize(m);
 			for (auto &v : p) if (!(std::cin >> v.x >> v.y)) throw std::invalid_argument("Expected vertex coordinates.");
+		};
+		for (auto &region : regions) {
+			size_t components = 1;
+			if (regions_input && !(std::cin >> components && components > 0))
+				throw std::invalid_argument("Expected a positive component count.");
+			region.resize(components);
+			for (auto &p : region) read_polygon(p);
 		}
 		if (read_initial_path) {
 			size_t count;
@@ -391,8 +401,8 @@ int main(int argc, char **argv) {
 			for (auto &point : *options.initial_path)
 				if (!(std::cin >> point.x >> point.y)) throw std::invalid_argument("Expected initial path coordinates.");
 		}
-		const auto r = cycle ? tpp::tpp_nonconvex_tspn_solve(polygons, options)
-			: tpp::tpp_nonconvex_unordered_solve(start, target, polygons, options);
+		const auto r = cycle ? tpp::tpp_nonconvex_tspn_solve_regions(regions, options)
+			: tpp::tpp_nonconvex_unordered_solve_regions(start, target, regions, options);
         size_t process_peak_rss_bytes = 0;
 #if defined(__APPLE__) || defined(__linux__)
         rusage usage{};

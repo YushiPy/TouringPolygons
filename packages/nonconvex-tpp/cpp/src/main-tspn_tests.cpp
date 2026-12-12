@@ -863,8 +863,61 @@ void subtree_threads() {
     require(checkpoint_resumes>0,"Some capped searches resumed from their checkpoints");
     std::filesystem::remove_all(directory);
 }
+// Regions of several components: the optimum is the minimum, over one
+// component chosen per region, of the one-component optima (a tour visits a
+// region at one of its components). Components include an L shape (decomposed)
+// and a point; the closed tour must meet some component of every region.
+size_t multi_component_checks=0;
+void multi_component_regions() {
+    using Regions=std::vector<Polygons>;
+    const Polygon ell{{0,0},{3,0},{3,1},{1,1},{1,3},{0,3}};
+    std::mt19937 rng(20261212);std::uniform_int_distribution<int> coord(-8,8);
+    for(size_t trial=0;trial<16;++trial) {
+        Regions regions;
+        for(size_t i=0;i<3+trial%3;++i) {
+            Polygons components;
+            const size_t count=1+(i+trial)%3;
+            for(size_t c=0;c<count;++c) {
+                const int x=coord(rng),y=coord(rng);
+                if((c+trial)%4==0){Polygon l=ell;for(auto &v:l)v=v+Vector2{double(x),double(y)};components.push_back(l);}
+                else if((c+trial)%4==3&&trial%2)components.push_back({{double(x),double(y)}});
+                else components.push_back(box(x,y,1+(c%2),1));
+            }
+            regions.push_back(components);
+        }
+        double best=INFINITY;
+        std::vector<size_t> choice(regions.size(),0);
+        while(true) {
+            Polygons single;for(size_t i=0;i<regions.size();++i)single.push_back(regions[i][choice[i]]);
+            const auto r=tpp::tpp_nonconvex_tspn_solve(single);
+            require(r.exact,"One-component choice solved exactly");
+            best=std::min(best,r.upper_bound);
+            size_t i=0;
+            while(i<regions.size()&&++choice[i]==regions[i].size())choice[i++]=0;
+            if(i==regions.size())break;
+        }
+        for(size_t threads:{size_t(1),size_t(2)}) {
+            tpp::UnorderedTppSolveOptions options;options.threads=threads;
+            const auto r=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+            require(r.exact,"Multi-component TSPN closes the gap");
+            require(std::abs(r.upper_bound-best)<=1e-6*std::max(1.0,best),
+                "Multi-component optimum equals the best one-component choice: "+std::to_string(r.upper_bound)+" vs "+std::to_string(best));
+            for(const auto &components:regions)
+                require(std::any_of(components.begin(),components.end(),[&](const Polygon &c){return covered(r.path,{c});}),
+                    "Multi-component tour visits every region");
+            ++multi_component_checks;
+        }
+    }
+    // One-component regions give the same result through either entry point.
+    const Polygons p{box(0,0),box(5,1),box(2,6),ell};
+    Regions wrapped;for(const auto &q:p)wrapped.push_back({q});
+    const auto a=tpp::tpp_nonconvex_tspn_solve(p),b=tpp::tpp_nonconvex_tspn_solve_regions(wrapped);
+    require(a.exact&&b.exact&&a.upper_bound==b.upper_bound&&a.calls==b.calls,"Wrapped one-component regions run the same search");
+}
+
 int main() {
     try {
+        multi_component_regions();
         frontier_budget();
         subtree_threads();
         memo_cycle_keys();
@@ -922,6 +975,6 @@ int main() {
         bool rejected=false;try {tpp::tpp_nonconvex_tspn_solve({box(0,0)},bad);}catch(const std::invalid_argument&){rejected=true;}
         require(rejected,"Open supplied tour rejected");
         std::cout<<"TSPN tests passed: "<<cases<<" exhaustive cases with 1 and 2 threads, "<<interrupted<<" interrupted searches, "
-                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap) and 38 combined concurrency checks.\n";
+                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap), 38 combined concurrency checks and "<<multi_component_checks<<" multi-component region searches.\n";
     } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
 }

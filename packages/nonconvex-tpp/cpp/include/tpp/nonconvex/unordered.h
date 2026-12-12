@@ -530,4 +530,19 @@ namespace tpp {
 		const std::vector<std::vector<Vector2>> &polygons,
 		const UnorderedTppSolveOptions &options = {}
 	);
+	// Regions with several components (e.g. the islands of a country): each
+	// region is a nonempty list of simple polygons, points or segments, and a
+	// path visits it when it meets any of them. The pieces of all components
+	// are alternatives of the region in the B&B and its convex relaxation is
+	// the hull of all components; the gap contract is the same. One-component
+	// regions give the same search as the functions above.
+	UnorderedTppSolveResult tpp_nonconvex_unordered_solve_regions(
+		const Vector2 &start, const Vector2 &target,
+		const std::vector<std::vector<std::vector<Vector2>>> &regions,
+		const UnorderedTppSolveOptions &options = {}
+	);
+	UnorderedTppSolveResult tpp_nonconvex_tspn_solve_regions(
+		const std::vector<std::vector<std::vector<Vector2>>> &regions,
+		const UnorderedTppSolveOptions &options = {}
+	);
 }

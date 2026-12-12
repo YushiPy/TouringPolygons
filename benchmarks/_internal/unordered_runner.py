@@ -18,6 +18,16 @@ UNLIMITED_CALLS = 2**64 - 1
 Point = Sequence[float]
 Polygon = Sequence[Point]
 
+
+def is_multi_component(region) -> bool:
+	"""A region given as a list of polygons (components) instead of one polygon."""
+	return len(region) > 0 and len(region[0]) > 0 and isinstance(region[0][0], (list, tuple))
+
+
+def uses_regions(polygons) -> bool:
+	"""True when some region has several components: the solver then reads --regions input."""
+	return any(is_multi_component(region) for region in polygons)
+
 _ACTIVE_PROCESSES: set[subprocess.Popen[str]] = set()
 _ACTIVE_PROCESSES_LOCK = threading.Lock()
 _SHUTDOWN_REQUESTED = False
@@ -76,8 +86,15 @@ def encode_instance(
 	seconds_text = "1e308" if math.isinf(max_seconds) else str(max_seconds)
 	calls = UNLIMITED_CALLS if max_calls < 0 else max_calls
 	lines = [' '.join(list(map(str, (*start, *target, len(polygons), calls))) + [seconds_text])]
-	lines.extend(f'{len(polygon)} ' + ' '.join(str(coordinate) for vertex in polygon for coordinate in vertex)
-		for polygon in polygons)
+	def encode(polygon):
+		return f'{len(polygon)} ' + ' '.join(str(coordinate) for vertex in polygon for coordinate in vertex)
+	if uses_regions(polygons):
+		# --regions: each region is its component count, then each component.
+		for region in polygons:
+			components = region if is_multi_component(region) else [region]
+			lines.append(f'{len(components)} ' + ' '.join(encode(component) for component in components))
+	else:
+		lines.extend(encode(polygon) for polygon in polygons)
 	if initial_path is not None:
 		lines.append(f'{len(initial_path)} ' + ' '.join(str(coordinate) for point in initial_path for coordinate in point))
 	return '\n'.join(lines) + '\n'
@@ -155,7 +172,8 @@ def run_unordered_solver(
 	returns its incumbent and bounds) when its resident memory passes the limit; ``on_memory_limit``
 	is told how much it used. A solver killed by a signal raises ``SolverKilled``."""
 	streaming = progress is not None and bool(progress_interval) and progress_interval > 0
-	command = [str(solver.resolve()), *arguments, *(['--initial-path'] if initial_path is not None else [])]
+	command = [str(solver.resolve()), *arguments, *(['--initial-path'] if initial_path is not None else []),
+		*(['--regions'] if uses_regions(polygons) else [])]
 	if streaming:
 		command += ['--progress-interval', str(progress_interval)]
 	if process_timeout is None and math.isfinite(max_seconds):

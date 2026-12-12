@@ -66,8 +66,18 @@ identificam essa escolha como `lower_dimensional_region`.
 
 As peças da decomposição de um polígono não convexo permanecem **alternativas de
 uma única região**: basta visitar uma peça. Esse contrato cobre os polígonos
-simples do corpus de Paula. A entrada atual não representa uma união arbitrária
-de componentes desconectados nem polígonos com buracos.
+simples do corpus de Paula. Desde 12/12/2026 uma região também pode ser a união
+de componentes desconexos (`tpp_nonconvex_*_solve_regions`, entrada
+`tpp-unordered --regions`, e no runner Python uma lista de polígonos no lugar de
+um polígono): o caminho visita a região quando encontra qualquer componente, as
+peças de todas as componentes são alternativas da mesma região, a relaxação
+`hull` é o fecho de todas as componentes, e a checagem de visita, a ordem final
+e a validação tomam o mínimo sobre as componentes. As heurísticas primais usam a
+maior componente; seus tours só são aceitos pela checagem de visita completa.
+Uma região de uma componente faz a mesma busca de antes (o teste
+`multi_component_regions` em `main-tspn_tests.cpp` compara as duas entradas e o
+ótimo com o mínimo sobre as escolhas de uma componente por região). Polígonos
+com buracos continuam fora do contrato.
 
 Num polígono simples, toda peça é convexa em aritmética exata (2026-10-27). O
 particionador segue o CGAL, cujas diagonais por vértices colineares deixavam

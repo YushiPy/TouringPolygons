@@ -88,14 +88,18 @@ def validate_cycle(polygons, path, tolerance: float) -> dict:
 		return math.hypot(q[0]-a[0]-t*x,q[1]-a[1]-t*y)
 	exact = [tuple(map(Fraction,p)) for p in points]
 	distances=[]
-	for polygon in polygons:
+	def polygon_distance(polygon):
 		ring=[tuple(map(Fraction,p)) for p in polygon]
 		edges=list(zip(ring,ring[1:]+ring[:1]))
 		if inside(exact[0],ring) or any(intersects(a,b,c,d) for a,b in zip(exact,exact[1:]) for c,d in edges):
-			distances.append(0.0);continue
+			return 0.0
 		floating=[tuple(map(float,p)) for p in polygon]
-		distances.append(min(min(point_segment(a,c,d),point_segment(b,c,d),point_segment(c,a,b),point_segment(d,a,b))
-			for a,b in zip(points,points[1:]) for c,d in zip(floating,floating[1:]+floating[:1])))
+		return min(min(point_segment(a,c,d),point_segment(b,c,d),point_segment(c,a,b),point_segment(d,a,b))
+			for a,b in zip(points,points[1:]) for c,d in zip(floating,floating[1:]+floating[:1]))
+	for region in polygons:
+		# A region of several components (a list of polygons) is visited at any of them.
+		multi=len(region)>0 and len(region[0])>0 and isinstance(region[0][0],(list,tuple))
+		distances.append(min(map(polygon_distance,region)) if multi else polygon_distance(region))
 	closure=math.dist(points[0],points[-1]);missing=max(distances,default=0.0)
 	return {'valid': closure <= tolerance and missing <= tolerance, 'closure_distance': closure,
 		'max_polygon_distance': missing, 'exactly_covers': closure == 0 and missing == 0,
