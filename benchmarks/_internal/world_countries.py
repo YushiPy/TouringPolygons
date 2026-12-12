@@ -253,7 +253,7 @@ def region_components(region) -> list:
 PALETTES = {
 	"amber": {"background": "#0d1726", "land": "#1f3756", "region": "#1f3756", "border": "#3d6390",
 		"tour": "#ffb347", "glow": "#ff8c1a", "contact": "#ffe2b0"},
-	"aurora": {"background": "#080c16", "land": "#18233a", "region": "#18233a", "border": "#2f4466",
+	"aurora": {"background": "#080c16", "land": "#232c3d", "region": "#18233a", "border": "#2f4466",
 		"tour": ["#3ee6c4", "#4aa8ff", "#a06bff", "#ff5fa2", "#ffb347", "#3ee6c4"], "glow": None, "contact": "#ffffff"},
 	"paper": {"background": "#f7f5f0", "land": "#ddd8cc", "region": "#ddd8cc", "border": "#b9b2a3",
 		"tour": "#d1495b", "glow": "#d1495b", "contact": "#7a1f2b"},
@@ -283,7 +283,7 @@ def _instance_name(scale: str, suffix: str) -> str:
 
 
 def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path, style: str = "report",
-		latitudes: tuple[float, float] = (-57.0, 79.0), palette: str = "amber", fill_visits: bool = False) -> None:
+		latitudes: tuple[float, float] = (-57.0, 84.0), palette: str = "amber", fill_visits: bool = False) -> None:
 	"""One PNG per tour of the run: every Natural Earth feature, the regions and the tour.
 
 	``report`` titles the figure with length, status and time; ``banner`` draws
@@ -319,7 +319,10 @@ def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path, style:
 		if style == "banner":
 			colors = PALETTES[palette]
 			low, high = (equal_earth(0, latitude)[1] - dy for latitude in latitudes)
-			left, right = equal_earth(-180, 0)[0] - dx, equal_earth(180, 0)[0] - dx
+			# The land inside the latitude band, with a 1 % margin, sets the width.
+			inside = [x for ring in background + regions for x, y in ring if low <= y <= high]
+			margin = 0.01 * (max(inside) - min(inside))
+			left, right = min(inside) - margin, max(inside) + margin
 			aspect = (right - left) / (high - low)
 			fig = plt.figure(figsize=(aspect * 4, 4), dpi=300)
 			ax = fig.add_axes((0, 0, 1, 1))
