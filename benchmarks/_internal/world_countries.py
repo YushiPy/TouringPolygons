@@ -283,7 +283,8 @@ def _instance_name(scale: str, suffix: str) -> str:
 
 
 def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path, style: str = "report",
-		latitudes: tuple[float, float] = (-57.0, 84.0), palette: str = "amber", fill_visits: bool = False) -> None:
+		latitudes: tuple[float, float] = (-57.0, 84.0), palette: str = "amber", fill_visits: bool = False,
+		banner_height: float = 0.9) -> None:
 	"""One PNG per tour of the run: every Natural Earth feature, the regions and the tour.
 
 	``report`` titles the figure with length, status and time; ``banner`` draws
@@ -383,15 +384,17 @@ def draw_tours(archives: Sequence[Path], inputs_dir: Path, run_dir: Path, style:
 			ax.set_aspect("equal")
 			ax.set_axis_off()
 			tag = f"{row['name']}-{palette}{'-fill' if fill_visits else ''}"
+			if tuple(latitudes) != (-57.0, 84.0) or banner_height != 0.9:
+				tag += f"-lat{latitudes[0]:g}_{latitudes[1]:g}-h{banner_height:g}"
 			map_path = run_dir / f"{tag}-map.png"
 			fig.savefig(map_path, facecolor=colors["background"])
 			plt.close(fig)
-			# The banner preview: 1584x396 at 2x, the map centred at 90 % of the height.
+			# The banner preview: 1584x396 at 2x, the map centred at banner_height of the height.
 			image = plt.imread(map_path)
 			banner = plt.figure(figsize=(15.84, 3.96), dpi=200)
 			banner.patch.set_facecolor(colors["background"])
-			height = 0.9
-			width = height * aspect * 396 / 1584
+			height = banner_height
+			width = min(1.0, height * aspect * 396 / 1584)
 			holder = banner.add_axes(((1 - width) / 2, (1 - height) / 2, width, height))
 			holder.imshow(image)
 			holder.set_axis_off()
@@ -440,10 +443,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 	parser.add_argument("--palette", choices=tuple(PALETTES), default="amber", help="banner colours")
 	parser.add_argument("--fill-visits", action="store_true",
 		help="gradient palettes: tint each country with the tour colour where the tour first meets it")
+	parser.add_argument("--latitudes", type=float, nargs=2, default=(-57.0, 84.0), metavar=("SOUTH", "NORTH"),
+		help="banner: latitude band of the map (default -57 84)")
+	parser.add_argument("--banner-height", type=float, default=0.9,
+		help="banner: fraction of the banner height the map takes (default 0.9)")
 	args = parser.parse_args(argv)
 	if args.figure:
 		draw_tours(args.archives, args.output.resolve(), args.figure.resolve(), args.style, palette=args.palette,
-			fill_visits=args.fill_visits)
+			fill_visits=args.fill_visits, latitudes=tuple(args.latitudes), banner_height=args.banner_height)
 		return 0
 	tolerance = args.tolerance_km * 1000
 	output = args.output.resolve()
