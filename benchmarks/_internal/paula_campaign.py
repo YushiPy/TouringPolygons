@@ -512,6 +512,8 @@ def build_parser() -> argparse.ArgumentParser:
 	parser.add_argument("--bnb-threads", type=int, default=1,
 		help="threads per B&B run that finish subtrees in parallel past the frontier budget (needs --phases bnb)")
 	parser.add_argument("--frontier-mib", type=int, help="B&B frontier budget per run (default: 60%% of memory / workers)")
+	parser.add_argument("--memory-guard-gib", type=float,
+		help="stop a run whose memory passes this many GiB (default: 1.25 x the frontier budget + 1 GiB + 256 MiB per subtree thread)")
 	parser.add_argument("--cpu-affinity", choices=cpu_affinity.MODES, default="auto")
 	parser.add_argument("--ils-args", default="", help="extra solver flags for ILS runs (part of the protocol)")
 	parser.add_argument("--bnb-args", default="", help="extra solver flags for B&B runs (part of the protocol)")
@@ -614,8 +616,13 @@ def run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 	hours = (len(ils) * args.ils_seconds + len(bnb) * args.bnb_seconds) / workers / 3600
 	print(f"Campaign: {output}")
 	print(f"Instances: {len(selection)} ({args.instances}); seeds: {args.seeds}; phases: {','.join(sorted(phases))}")
+	# The frontier budget, allocator slack, and each subtree thread's own workspaces.
+	guard = int(frontier * 2**20 * 1.25) + 2**30 + bnb_threads * 2**28
+	if args.memory_guard_gib:
+		guard = int(args.memory_guard_gib * 2**30)
 	print(f"Pending: {len(ils)} ILS runs of {args.ils_seconds:g} s, {len(bnb)} B&B runs of {args.bnb_seconds:g} s; "
-		f"{workers} at a time, about {hours:.1f} h; frontier budget {frontier} MiB per run"
+		f"{workers} at a time, about {hours:.1f} h; frontier budget {frontier} MiB per run; "
+		f"memory guard {guard / 2**30:.1f} GiB per run"
 		+ (f"; {bnb_threads} subtree threads per B&B run" if bnb_threads > 1 else ""))
 	if not reference and not args.inputs:
 		print(f"Note: Paula's table not found at {args.reference}; the report will not compare with her.")
@@ -647,8 +654,6 @@ def run(args: argparse.Namespace, argv: Sequence[str]) -> int:
 	lock = threading.Lock()
 	live = LiveStatus(output / "live.json", echo=None if args.verbose else (lambda line: None))
 	pool = cpu_affinity.CorePool(workers, bnb_threads, args.cpu_affinity)
-	# The frontier budget, allocator slack, and each subtree thread's own workspaces.
-	guard = int(frontier * 2**20 * 1.25) + 2**30 + bnb_threads * 2**28
 	checkpoints = output / "checkpoints"
 	finished = [0]
 	failures = [0]
