@@ -1075,6 +1075,46 @@ void holes_and_components() {
         require(rejected,"Invalid regions rejected");
     }
 }
+void strict_certificate() {
+    using tpp::unordered_detail::segments_meet;using tpp::unordered_detail::path_meets_region;
+    using tpp::unordered_detail::path_meets_shape;using tpp::unordered_detail::RegionShape;
+    require(segments_meet({0,0},{2,2},{0,2},{2,0})&&segments_meet({0,0},{1,0},{1,0},{2,5})&&segments_meet({0,0},{4,0},{1,0},{2,0})
+        &&!segments_meet({0,0},{1,0},{2,0},{3,0})&&segments_meet({1,1},{1,1},{0,0},{2,2})&&!segments_meet({1,1},{1,1},{0,0},{2,2.5}),
+        "Strict: closed segments, collinear and degenerate cases");
+    // A segment one ulp short of the square does not meet it; one that ends on its edge does.
+    require(!path_meets_region({{-1,.5},{std::nextafter(0.0,-1.0),.5}},box(0,0,1,1))&&path_meets_region({{-1,.5},{0,.5}},box(0,0,1,1))
+        &&path_meets_region({{.2,.2},{.3,.3}},box(0,0,1,1))&&path_meets_region({{-1,-1},{1,1}},{{0,0}})
+        &&!path_meets_region({{-1,-1},{1,std::nextafter(1.0,2.0)}},{{0,0}}),"Strict: exact visits of points and polygons");
+    const RegionShape ring{{box(0,0,10,10)},{{box(2,2,6,6)}}};
+    require(!path_meets_shape({{3,3},{5,5},{3,3}},ring)&&path_meets_shape({{3,3},{8,8},{3,3}},ring)
+        &&path_meets_shape({{1,1},{1.5,1.5}},ring)&&!path_meets_shape({{-3,-3},{-1,-1}},ring),"Strict: a tour inside a hole misses the ring");
+    // Random instances far from the origin, whose normalization rounds every vertex.
+    std::mt19937 rng(20261217);std::uniform_real_distribution<double> pos(0,20),size(.5,3);
+    for(size_t trial=0;trial<40;++trial) {
+        const double offset=trial%2?123456.789:0.1;
+        Polygons p;
+        for(size_t i=0;i<4+trial%5;++i) {
+            const double x=offset+pos(rng),y=offset+pos(rng),w=size(rng),h=size(rng);
+            if(i%3==2)p.push_back({{x,y},{x+w,y},{x+w,y+h},{x+w/2,y+h/3},{x,y+h}});
+            else p.push_back(box(x,y,w,h));
+        }
+        tpp::UnorderedTppSolveOptions plain,strict;plain.strict_certificate=false;require(strict.strict_certificate,"Strict: the default");
+        plain.relative_gap=strict.relative_gap=1e-7;
+        const auto a=tpp::tpp_nonconvex_tspn_solve(p,plain),b=tpp::tpp_nonconvex_tspn_solve(p,strict);
+        for(const auto &region:p)require(path_meets_region(b.path,region),"Strict: every region met exactly");
+        require(b.path.front()==b.path.back(),"Strict: closed tour");
+        double length=0;for(size_t i=0;i+1<b.path.size();++i)length+=b.path[i].distance_to(b.path[i+1]);
+        require(b.upper_bound>=length&&b.lower_bound<=a.lower_bound&&b.lower_bound<=b.upper_bound,"Strict: bounds enclose the tour");
+        require(b.upper_bound-a.upper_bound<=1e-9*(1+a.upper_bound)&&a.lower_bound-b.lower_bound<=1e-9*(1+a.lower_bound),
+            "Strict: bounds within rounding of the plain ones");
+        require(a.exact==b.exact,"Strict: same certificate status at a gap above rounding");
+    }
+    // A large tolerance accepts tours that miss regions; the strict tour reaches them.
+    tpp::UnorderedTppSolveOptions loose;loose.feasibility_tolerance=1e-2;loose.strict_certificate=true;loose.relative_gap=1e-3;
+    const Polygons far{box(0,0,1,1),box(5,0,1,1),box(2.5,4,1,1),{{2.9,-0.004},{3.1,-0.004},{3.0,-0.2}}};
+    const auto r=tpp::tpp_nonconvex_tspn_solve(far,loose);
+    for(const auto &region:far)require(path_meets_region(r.path,region),"Strict: a loose tolerance still meets every region exactly");
+}
 int main() {
     try {
         frontier_budget();
@@ -1090,6 +1130,7 @@ int main() {
         replacement_bounds();
         holed_decompositions();
         holes_and_components();
+        strict_certificate();
         check({});check({box(0,0)});check({box(0,0,10,10),box(12,4,1,2)});
         require(std::abs(tpp::tpp_nonconvex_tspn_solve({box(0,0,10,10),box(12,4,1,2)}).upper_bound-4)<1e-8,
                 "No artificial fixed endpoint in TSPN");

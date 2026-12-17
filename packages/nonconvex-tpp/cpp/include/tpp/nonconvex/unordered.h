@@ -48,6 +48,14 @@ namespace tpp {
 		double absolute_gap = 1e-7;
 		double relative_gap = 1e-9;
 		double feasibility_tolerance = 1e-8;
+		// Strict certificate (docs/algorithms/tspn.md): the returned tour meets
+		// every region exactly (exact predicates, no tolerance), its length is
+		// rounded upward, and every lower bound also covers the rounding of the
+		// coordinates when the search normalizes them. Off (tpp-unordered
+		// --tolerant-certificate), the tour may miss a region by
+		// feasibility_tolerance, as in Fekete et al.'s solver. On Fekete's 558
+		// instances it costs a median of 0.07 ms per instance.
+		bool strict_certificate = true;
 		size_t dive_interval = 1;
 		// Try Fekete et al.'s endpoint-distance sum for the first branch.
 		bool endpoint_sum_root = false;

@@ -677,6 +677,50 @@ namespace tpp::unordered_detail {
 		}
 		return result;
 	}
+	bool segments_meet(Vector2 a, Vector2 b, Vector2 c, Vector2 d) {
+		if (std::max(std::min(a.x, b.x), std::min(c.x, d.x)) > std::min(std::max(a.x, b.x), std::max(c.x, d.x))
+			|| std::max(std::min(a.y, b.y), std::min(c.y, d.y)) > std::min(std::max(a.y, b.y), std::max(c.y, d.y)))
+			return false;
+		// With the boxes overlapping, the closed segments meet exactly when
+		// neither line strictly separates the other segment's endpoints. This
+		// covers collinear and degenerate segments (all signs zero).
+		return turn_sign(a, b, c) * turn_sign(a, b, d) <= 0 && turn_sign(c, d, a) * turn_sign(c, d, b) <= 0;
+	}
+	namespace {
+		bool path_meets_ring(const Polygon &path, const Polygon &ring) {
+			for (size_t i = 0; i + 1 < path.size(); ++i)
+				for (size_t j = 0; j < ring.size(); ++j)
+					if (segments_meet(path[i], path[i + 1], ring[j], ring[(j + 1) % ring.size()])) return true;
+			return false;
+		}
+	}
+	bool path_meets_region(const Polygon &path, const Polygon &region) {
+		if (path.empty() || region.empty()) return false;
+		const Polygon walk = path.size() == 1 ? Polygon{path[0], path[0]} : path;
+		if (region.size() <= 2) {
+			const Vector2 c = region.front(), d = region.back();
+			for (size_t i = 0; i + 1 < walk.size(); ++i) if (segments_meet(walk[i], walk[i + 1], c, d)) return true;
+			return false;
+		}
+		// A connected path meets the closed polygon if its first point is in
+		// the interior, or else exactly when it meets the boundary.
+		return strictly_inside(walk.front(), region) || path_meets_ring(walk, region);
+	}
+	bool path_meets_shape(const Polygon &path, const RegionShape &shape) {
+		if (path.empty()) return false;
+		const Polygon walk = path.size() == 1 ? Polygon{path[0], path[0]} : path;
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			if (!path_meets_region(walk, shape.components[i])) continue;
+			// It meets the filled outer polygon. It misses the component only
+			// inside one hole's open interior: starting strictly inside the
+			// hole and never meeting the hole's boundary.
+			bool missed = false;
+			for (const auto &hole : shape.holes[i])
+				if (strictly_inside(walk.front(), hole) && !path_meets_ring(walk, hole)) { missed = true; break; }
+			if (!missed) return true;
+		}
+		return false;
+	}
 	namespace {
 		// Boundary distance from the path to a ring, with contact()'s tolerance
 		// semantics: the first touch when within it, else the closest point.
