@@ -111,6 +111,7 @@ int main(int argc, char **argv) {
 		size_t n;
 		tpp::UnorderedTppSolveOptions options;
 		bool read_initial_path = false;
+		bool read_regions = false;
 		bool cycle = false;
         bool explicit_strategy = false;
 		for (int i = 1; i < argc; ++i) {
@@ -119,6 +120,7 @@ int main(int argc, char **argv) {
 				std::cout << "Usage: tpp-unordered [--cycle] [--cycle-optimization cache|dual|features|lazy|root|branch|one-tree|learn|memo|bound-first|dual-screen|interval|share-bounds|proposal-bound|primal-starts] [--portfolio | --portfolio-no-sharing | --search-strategy best-bound|dfs-bfs] [--sequence-storage native|packed|deltas] [--threads N] [--absolute-gap N] [--relative-gap N] [--feasibility-tolerance N] [--oracle-relative-gap N] [--dive-interval N] [--endpoint-sum-root] [--detour-root] [--bidirectional-initial] [--sampled-perimeter-initial] [--convex-initial-refinement] [--initial-path] [--trace] [--oracle-capture FILE [--oracle-capture-every K] [--oracle-capture-min-seconds S]] [--progress-interval SECONDS]\n"
 					<< "stdin: sx sy tx ty polygon_count max_calls max_seconds, then each polygon's vertex count and coordinates. With --initial-path, append path point count and coordinates, including endpoints.\n";
 				std::cout << "--cycle solves TSPN: input endpoints are ignored; output and any initial path must be closed.\n";
+				std::cout << "--regions reads regions with holes or several components: for each region its component count, then for each component its outer vertex count and coordinates, its hole count and each hole's vertex count and coordinates. --no-hole-removal (ablation) keeps the holes that some other region misses, which no tour needs.\n";
 				std::cout << "--no-oracle-dispatch-cache repeats exact polygon-pair classification for an ablation.\n";
 				std::cout << "--no-oracle-interval-geometry-cache repeats normalized rational-to-double conversion for an ablation.\n";
 				std::cout << "--no-prepared-visits repeats polygon/path preparation and contact queries for an ablation.\n";
@@ -330,6 +332,14 @@ int main(int argc, char **argv) {
 				options.trace = true;
 				continue;
 			}
+			if (flag == "--regions") {
+				read_regions = true;
+				continue;
+			}
+			if (flag == "--no-hole-removal") {
+				options.region_hole_removal = false;
+				continue;
+			}
 			if (flag == "--initial-path") {
 				if (read_initial_path) throw std::invalid_argument("Repeated --initial-path.");
 				read_initial_path = true;
@@ -377,12 +387,31 @@ int main(int argc, char **argv) {
 		options.stop_requested = [] { return interrupted.test(std::memory_order_relaxed); };
 		if (!(std::cin >> start.x >> start.y >> target.x >> target.y >> n >> options.max_calls >> options.max_seconds))
 			throw std::invalid_argument("Expected sx sy tx ty polygon_count max_calls max_seconds.");
-		std::vector<std::vector<Vector2>> polygons(n);
-		for (auto &p : polygons) {
+		auto read_ring = [](std::vector<Vector2> &p) {
 			size_t m;
 			if (!(std::cin >> m)) throw std::invalid_argument("Expected vertex count.");
 			p.resize(m);
 			for (auto &v : p) if (!(std::cin >> v.x >> v.y)) throw std::invalid_argument("Expected vertex coordinates.");
+		};
+		std::vector<std::vector<Vector2>> polygons;
+		std::vector<tpp::TspnRegion> regions;
+		if (read_regions) {
+			regions.resize(n);
+			for (auto &region : regions) {
+				size_t components;
+				if (!(std::cin >> components)) throw std::invalid_argument("Expected component count.");
+				region.resize(components);
+				for (auto &component : region) {
+					read_ring(component.outer);
+					size_t holes;
+					if (!(std::cin >> holes)) throw std::invalid_argument("Expected hole count.");
+					component.holes.resize(holes);
+					for (auto &hole : component.holes) read_ring(hole);
+				}
+			}
+		} else {
+			polygons.resize(n);
+			for (auto &p : polygons) read_ring(p);
 		}
 		if (read_initial_path) {
 			size_t count;
@@ -391,8 +420,11 @@ int main(int argc, char **argv) {
 			for (auto &point : *options.initial_path)
 				if (!(std::cin >> point.x >> point.y)) throw std::invalid_argument("Expected initial path coordinates.");
 		}
-		const auto r = cycle ? tpp::tpp_nonconvex_tspn_solve(polygons, options)
-			: tpp::tpp_nonconvex_unordered_solve(start, target, polygons, options);
+		const auto r = read_regions
+			? (cycle ? tpp::tpp_nonconvex_tspn_solve_regions(regions, options)
+				: tpp::tpp_nonconvex_unordered_solve_regions(start, target, regions, options))
+			: (cycle ? tpp::tpp_nonconvex_tspn_solve(polygons, options)
+				: tpp::tpp_nonconvex_unordered_solve(start, target, polygons, options));
         size_t process_peak_rss_bytes = 0;
 #if defined(__APPLE__) || defined(__linux__)
         rusage usage{};
@@ -544,6 +576,8 @@ int main(int argc, char **argv) {
 			<< ",\"polygon_vertices_total\":" << r.polygon_vertices_total;
 		std::cout << ",\"cycle_point_anchor\":"; json_size(r.cycle_point_anchor);
 		std::cout << ",\"polygon_vertices_min\":"; json_size(r.polygon_vertices_min);
+		std::cout << ",\"region_holes\":" << r.region_holes << ",\"region_holes_filled\":" << r.region_holes_filled
+			<< ",\"general_regions\":" << r.general_regions;
 		std::cout << ",\"polygon_vertices_max\":" << r.polygon_vertices_max
 			<< ",\"order_space_log2\":" << r.order_space_log2
 			<< ",\"mean_branching_factor\":" << (r.branch_events ? static_cast<double>(r.total_branching) / r.branch_events : 0.0)

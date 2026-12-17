@@ -5,6 +5,8 @@ import math
 from collections.abc import Sequence
 from fractions import Fraction
 
+from regions import components
+
 Point = tuple[float, float]
 
 
@@ -41,10 +43,14 @@ def validate_path(
 	line = LineString(points)
 	start_distance = math.dist(points[0], start)
 	target_distance = math.dist(points[-1], target)
-	def region_geometry(polygon):
-		if len(polygon) == 1: return ShapelyPoint(polygon[0])
-		if len(polygon) == 2: return LineString(polygon)
-		return Polygon(polygon)
+	def component_geometry(outer, holes):
+		if len(outer) == 1: return ShapelyPoint(outer[0])
+		if len(outer) == 2: return LineString(outer)
+		return Polygon(outer, holes)
+	def region_geometry(region):
+		from shapely.ops import unary_union
+		parts = [component_geometry(outer, holes) for outer, holes in components(region)]
+		return parts[0] if len(parts) == 1 else unary_union(parts)
 	max_polygon_distance = max((line.distance(region_geometry(polygon)) for polygon in polygons), default=0.0)
 	endpoint_valid = start_distance <= tolerance and target_distance <= tolerance
 	polygon_valid = max_polygon_distance <= tolerance
@@ -87,15 +93,24 @@ def validate_cycle(polygons, path, tolerance: float) -> dict:
 		t=0 if squared == 0 else max(0,min(1,((q[0]-a[0])*x+(q[1]-a[1])*y)/squared))
 		return math.hypot(q[0]-a[0]-t*x,q[1]-a[1]-t*y)
 	exact = [tuple(map(Fraction,p)) for p in points]
-	distances=[]
-	for polygon in polygons:
-		ring=[tuple(map(Fraction,p)) for p in polygon]
-		edges=list(zip(ring,ring[1:]+ring[:1]))
-		if inside(exact[0],ring) or any(intersects(a,b,c,d) for a,b in zip(exact,exact[1:]) for c,d in edges):
-			distances.append(0.0);continue
+	def ring_distance(polygon):
 		floating=[tuple(map(float,p)) for p in polygon]
-		distances.append(min(min(point_segment(a,c,d),point_segment(b,c,d),point_segment(c,a,b),point_segment(d,a,b))
-			for a,b in zip(points,points[1:]) for c,d in zip(floating,floating[1:]+floating[:1])))
+		return min(min(point_segment(a,c,d),point_segment(b,c,d),point_segment(c,a,b),point_segment(d,a,b))
+			for a,b in zip(points,points[1:]) for c,d in zip(floating,floating[1:]+floating[:1]))
+	def meets_ring(ring):
+		return any(intersects(a,b,c,d) for a,b in zip(exact,exact[1:]) for c,d in zip(ring,ring[1:]+ring[:1]))
+	def component_distance(outer, holes):
+		ring=[tuple(map(Fraction,p)) for p in outer]
+		if not (inside(exact[0],ring) or meets_ring(ring)):
+			return ring_distance(outer)
+		# The tour meets the outer polygon. It misses the component only inside
+		# one hole's open interior: starting there and never meeting its boundary.
+		for hole in holes:
+			hole_ring=[tuple(map(Fraction,p)) for p in hole]
+			if inside(exact[0],hole_ring) and not meets_ring(hole_ring):
+				return ring_distance(hole)
+		return 0.0
+	distances=[min(component_distance(outer, holes) for outer, holes in components(region)) for region in polygons]
 	closure=math.dist(points[0],points[-1]);missing=max(distances,default=0.0)
 	return {'valid': closure <= tolerance and missing <= tolerance, 'closure_distance': closure,
 		'max_polygon_distance': missing, 'exactly_covers': closure == 0 and missing == 0,

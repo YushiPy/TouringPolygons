@@ -8,8 +8,9 @@ polygons may be nonconvex, and regions may overlap, touch or contain each other.
 With a point region the tour is solved as the closed endpoint path through
 that point (see [the endpoint algorithm](unordered-tpp.md#escopo));
 `result.cycle_point_anchor` names that region. Otherwise points and segments
-are convex pieces of the cycle oracle. Polygon holes are not represented by this
-API. The returned `path` repeats its first point at the end. With zero or one
+are convex pieces of the cycle oracle. Regions with holes or several
+components use `tpp_nonconvex_tspn_solve_regions` (below). The returned `path`
+repeats its first point at the end. With zero or one
 region the optimum is zero.
 
 This is a topology option inside the existing `unordered.cpp` search, not a
@@ -74,6 +75,96 @@ global incumbent.
 As in the endpoint search, crossings of a partial tour and repeated visits to
 one region do not authorize pruning. The existing counterexamples and their
 reasoning still apply.
+
+## Holes and disconnected regions
+
+`tpp_nonconvex_tspn_solve_regions(regions, options)` and, for fixed endpoints,
+`tpp_nonconvex_unordered_solve_regions(start, target, regions, options)` accept
+a region that is the union of components (`TspnRegion`). A component is a point,
+a closed segment or a simple polygon of positive area minus the open interiors
+of its holes; holes are simple polygons of positive area strictly inside it and
+pairwise disjoint (closed sets that do not touch). Components may overlap or
+touch, and a component may lie inside another's hole. Orientation is free.
+Simplicity, containment and disjointness of the rings are assumed, not checked,
+as for the plain polygons; the decomposition below throws when it detects a
+violation. The CLI reads them with `tpp-unordered --regions`: for each region
+its component count, then for each component the outer ring (vertex count and
+coordinates), the hole count and each hole. In Python a general region is
+`{"components": [{"outer": [...], "holes": [[...], ...]}, ...]}`
+(`benchmarks/_internal/regions.py`); the Fekete converter produces it for a WKT
+`POLYGON` with holes or a `MULTIPOLYGON`. A region with one component and no
+holes is the plain polygon of the other overloads, with the identical search.
+
+The B&B needs three things from a region, and nothing else changes:
+
+1. **A relaxation.** The root and every insertion use the convex hull of all
+   components. It contains the region, so every node bound stays a lower bound
+   of the cycle problem with fewer constraints.
+2. **Branching alternatives.** The region's pieces are the pieces of all its
+   components: a point or segment itself, the optimal convex partition of a
+   simple polygon, and for a polygon with holes the decomposition of
+   `decompose_polygon_with_holes`. That one inserts a maximal set of pairwise
+   noncrossing diagonals between vertices, each accepted only if its open
+   segment meets no boundary edge or earlier diagonal and leaves both endpoints
+   into the interior (all tests exact orientation signs). A maximal set of
+   noncrossing diagonals triangulates a polygonal domain with holes; the faces
+   are then checked to be positive triangles whose areas add up to the
+   region's. Adjacent faces are merged while their union stays convex
+   (Hertel and Mehlhorn), so there are at most four times the minimum number
+   of convex pieces. Every piece vertex is an input vertex, so the pieces are
+   exactly subsets of the region and their union is exactly the region. A visit
+   to the region is a visit to some piece of some component, which is the
+   coverage argument of the plain case. The piece count is bounded by the
+   vertices plus two per hole and one per component, which sizes the packed
+   sequence indices.
+3. **Membership.** A tour visits the region if it visits some component. For a
+   component with holes, a connected tour that meets the filled outer polygon
+   misses the component only if it lies in the open interior of one hole; it
+   then starts there and never meets the hole's boundary. So its distance to
+   the component is the outer polygon's, or the hole boundary's when the tour
+   starts strictly inside that hole (`region_contact`). The search, the
+   original-coordinate check and the restoration detour use this distance with
+   the same feasibility tolerance as plain regions, and the independent
+   validator (`validate_cycle`) applies the same rule with exact rational
+   intersection and containment tests.
+
+Heuristics use the region's largest component as a proxy for candidate
+vertices and its contacts (`region_best_contact`: the best component, and a
+minimizer strictly inside a hole moves to the hole's boundary, where a convex
+cost reaches the component). They only propose tours; `improve()` keeps a tour
+only after the membership test above.
+
+**Removing holes no tour needs** (`prepare_region_shapes`). Let `H` be a hole
+of a component `P` of region `i`, and let some other region `j` have no point
+in the open interior of `H`. A feasible tour visits `j` outside `int(H)`. If it
+meets the filled polygon `P ∪ H` at a point of `int(H)`, it is connected, so it
+leaves `int(H)` through its boundary, which belongs to `P`. Filling `H`
+therefore changes neither the feasible set nor the optimum. For a path, the
+fixed endpoints count as such regions. Fekete et al. apply the same reduction
+with a positive-distance test; ours compares bounding boxes exactly: `H` is
+filled when `j`'s closed box misses `H`'s open box. A region left with one
+component and no holes becomes a plain polygon, so a corpus whose holes all go
+gets exactly the plain search. `region_holes`, `region_holes_filled` and
+`general_regions` report the holes given, the holes filled and the regions
+still general.
+
+Fekete et al.'s solver accepts holes but one polygon per site. Its 558
+instances (`instances_socg.zip`) contain 136 holes in 108 polygons of 52
+instances, no multipolygons, and no hole touching its outer ring or another
+hole; their simplified archive, the one in our comparisons, has none. Every one
+of the 136 holes has another region outside its bounding box, so the reduction
+fills all of them (Fekete et al.'s pre-simplification also removes them).
+`tspn-benchmark --instances-zip …/instances_socg.zip` runs the unsimplified
+archive with holes; its native Fekete adapter passes them as Boost inners.
+
+`tpp-tspn-tests` checks 200 random decompositions with holes (convex pieces of
+input vertices, the region's area, disjoint interiors and coverage on random
+samples) and compares the B&B with exhaustive cyclic orders and pieces on
+regions with holes kept, several components, points and segments as
+components, a component inside a hole, a point anchor, and call caps, under
+every search option of the plain checks. Fixed-endpoint paths from inside a
+hole and the identity of the plain search through the regions API are
+checked too.
 
 ## Cooperative search portfolio
 

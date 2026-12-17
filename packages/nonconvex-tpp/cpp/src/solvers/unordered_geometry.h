@@ -109,4 +109,31 @@ namespace tpp::unordered_detail {
 	// vertices, it is best_contact's. For proposals: a nonconvex polygon may
 	// get a worse point.
 	Vector2 best_contact_convex(Vector2 left, Vector2 right, const Polygon &polygon, Vector2 preferred);
+
+	// A region that is not one simple polygon (docs/algorithms/tspn.md, "Holes
+	// and disconnected regions"): the union of its components, each a point, a
+	// segment or a counterclockwise simple polygon minus the open interiors of
+	// its holes (counterclockwise simple polygons strictly inside it, pairwise
+	// disjoint; holes[i] is empty for points and segments). An empty shape
+	// stands for the plain polygon kept beside it.
+	struct RegionShape {
+		std::vector<Polygon> components;
+		std::vector<std::vector<Polygon>> holes;
+		bool general() const { return !components.empty(); }
+	};
+	// contact() for a region: the same tolerance semantics, minimized over the
+	// components. A path that starts inside a hole meets that component only
+	// through the hole's boundary, so its distance is the boundary's.
+	Contact region_contact(const Polygon &path, const RegionShape &shape, double tolerance);
+	// best_contact over the region (heuristics only): the best component, and a
+	// point strictly inside a hole is replaced by the best point of its boundary.
+	Vector2 region_best_contact(Vector2 left, Vector2 right, const RegionShape &shape, Vector2 preferred);
+	// Convex hull of every component.
+	Polygon region_hull(const RegionShape &shape);
+	// Convex pieces whose union is exactly the region, each a subset of it:
+	// points and segments themselves, the optimal partition of a simple
+	// polygon, and decompose_polygon_with_holes for a polygon with holes.
+	std::vector<Polygon> region_convex_pieces(const RegionShape &shape);
+	// Exact: q lies in the open interior of the simple polygon (either orientation).
+	bool strictly_inside(Vector2 q, const Polygon &polygon);
 }

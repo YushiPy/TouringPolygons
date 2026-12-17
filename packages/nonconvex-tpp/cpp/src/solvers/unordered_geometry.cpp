@@ -1,6 +1,7 @@
 #include "unordered_geometry.h"
 #include "tpp/geometry/common.h"
 #include "tpp/convex/rational.h"
+#include "tpp/nonconvex/decomposition.h"
 #include <bit>
 #include <stdexcept>
 
@@ -662,4 +663,99 @@ namespace tpp::unordered_detail {
         return best;
     }
 
+
+	bool strictly_inside(Vector2 q, const Polygon &polygon) {
+		bool result = false;
+		for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+			const Vector2 a = polygon[j], b = polygon[i];
+			const int side = turn_sign(a, b, q);
+			if (side == 0 && std::min(a.x, b.x) <= q.x && q.x <= std::max(a.x, b.x)
+				&& std::min(a.y, b.y) <= q.y && q.y <= std::max(a.y, b.y)) return false;
+			// The rightward ray from q crosses edge ab (half-open in y) exactly
+			// when q is on the edge's inner side for its direction.
+			if ((a.y > q.y) != (b.y > q.y) && (b.y > a.y ? side > 0 : side < 0)) result = !result;
+		}
+		return result;
+	}
+	namespace {
+		// Boundary distance from the path to a ring, with contact()'s tolerance
+		// semantics: the first touch when within it, else the closest point.
+		Contact ring_contact(const Polygon &path, const Polygon &ring, double tolerance) {
+			Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
+			for (size_t j = 0; j < ring.size(); ++j) {
+				const auto c = contact(path, Polygon{ring[j], ring[(j + 1) % ring.size()]}, tolerance);
+				if (c.distance <= tolerance) {
+					if (!(best.distance <= tolerance) || c.position < best.position) best = c;
+				} else if (!(best.distance <= tolerance) && c.distance < best.distance) best = c;
+			}
+			return best;
+		}
+		bool component_contains(const RegionShape &shape, size_t i, Vector2 q) {
+			const Polygon point{q, q};
+			if (!(contact(point, shape.components[i], 0).distance <= 0)) return false;
+			for (const auto &hole : shape.holes[i]) if (strictly_inside(q, hole)) return false;
+			return true;
+		}
+	}
+	Contact region_contact(const Polygon &path, const RegionShape &shape, double tolerance) {
+		Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			auto c = contact(path, shape.components[i], tolerance);
+			// A connected path that touches the outer polygon and starts in a
+			// hole either stays in the hole's open interior, at its boundary's
+			// distance from the component, or crosses that boundary, which
+			// belongs to the component. Holes are disjoint: at most one applies.
+			if (c.distance <= tolerance && !path.empty())
+				for (const auto &hole : shape.holes[i])
+					if (inside(path.front(), hole, 0)) { c = ring_contact(path, hole, tolerance); break; }
+			if (c.distance <= tolerance) {
+				if (!(best.distance <= tolerance) || c.position < best.position) best = c;
+			} else if (!(best.distance <= tolerance) && c.distance < best.distance) best = c;
+		}
+		return best;
+	}
+	Vector2 region_best_contact(Vector2 left, Vector2 right, const RegionShape &shape, Vector2 preferred) {
+		auto cost = [&](Vector2 p) { return left.distance_to(p) + right.distance_to(p); };
+		Vector2 best = preferred;
+		double value = std::numeric_limits<double>::infinity();
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			const auto &outer = shape.components[i];
+			const bool here = component_contains(shape, i, preferred);
+			Vector2 q = best_contact(left, right, outer, here ? preferred : outer.front());
+			for (const auto &hole : shape.holes[i]) {
+				if (!strictly_inside(q, hole)) continue;
+				// The cost is convex: from a minimizer inside the hole, every
+				// point of the component is reached through the hole's boundary.
+				Vector2 boundary = hole.front();
+				double boundary_value = cost(boundary);
+				for (size_t j = 0; j < hole.size(); ++j) {
+					const Vector2 a = hole[j], b = hole[(j + 1) % hole.size()];
+					const Vector2 e = best_contact(left, right, Polygon{a, b}, a);
+					if (cost(e) < boundary_value) { boundary = e; boundary_value = cost(e); }
+				}
+				q = boundary;
+				break;
+			}
+			const double v = cost(q);
+			if (v < value || (v == value && here)) { best = q; value = v; }
+		}
+		return best;
+	}
+	Polygon region_hull(const RegionShape &shape) {
+		Polygon points;
+		for (const auto &component : shape.components) points.insert(points.end(), component.begin(), component.end());
+		return convex_hull(std::move(points));
+	}
+	std::vector<Polygon> region_convex_pieces(const RegionShape &shape) {
+		std::vector<Polygon> pieces;
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			const auto &outer = shape.components[i];
+			if (outer.size() <= 2) { pieces.push_back(outer); continue; }
+			for (auto piece : shape.holes[i].empty() ? decompose_polygon(outer) : decompose_polygon_with_holes(outer, shape.holes[i])) {
+				piece = convex_hull(std::move(piece));
+				if (piece.size() >= 3) pieces.push_back(std::move(piece));
+			}
+		}
+		return pieces;
+	}
 }

@@ -17,6 +17,7 @@ from benchmark_cases import read_encoded_cases
 from convert_instances import convert_json_case
 from live_progress import LiveStatus
 from unordered_runner import encode_instance, run_unordered_solver
+from regions import any_general, vertex_count as region_vertex_count
 from unordered_validation import validate_cycle
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,7 +75,7 @@ def select_socg_inputs(archive_path, per_stratum=1, seed=None):
                         'source': str(archive_path), 'source_name': name,
                         'source_class': kind, 'size_band': f'{band[0]}-{band[1]}',
                         'polygons': case.polygons, 'meta': case.meta,
-                        'vertex_count': sum(map(len, case.polygons)),
+                        'vertex_count': sum(map(region_vertex_count, case.polygons)),
                     })
                 groups.append(group)
         if seed is None:
@@ -104,7 +105,7 @@ def select_all_socg_inputs(archive_path):
                 'source': str(archive_path), 'source_name': name,
                 'source_class': kind, 'size_band': band_label,
                 'polygons': case.polygons, 'meta': case.meta,
-                'vertex_count': sum(map(len, case.polygons)),
+                'vertex_count': sum(map(region_vertex_count, case.polygons)),
             })
     return selected, counts
 
@@ -426,7 +427,8 @@ def main(argv=None):
                                     result={k:v for k,v in reference_rows[(case_digest,repeat)].items()
                                         if k not in ('name','k','sha256','solver','repeat','validation','gap_closed')}
                                 else:
-                                    process=subprocess.run([str(fekete),'1',str(args.relative_gap),str(external_feasibility),str(spanning)],
+                                    process=subprocess.run([str(fekete),'1',str(args.relative_gap),str(external_feasibility),str(spanning),
+                                        *(['regions'] if any_general(polygons) else [])],
                                         input=encode_instance((0,0),(0,0),polygons,10**8,args.seconds),text=True,capture_output=True,
                                         timeout=args.external_timeout,cwd=runtime)
                                     parsed=[]
@@ -466,7 +468,7 @@ def main(argv=None):
                             result['process_seconds']=time.monotonic()-began
                         row={**result,'name':case['name'],'k':len(polygons),'sha256':case_digest,'solver':backend,'repeat':repeat,
                             'source_class':case.get('source_class'),'size_band':case.get('size_band'),
-                            'vertex_count':case.get('vertex_count',sum(map(len,polygons)))}
+                            'vertex_count':case.get('vertex_count',sum(map(region_vertex_count,polygons)))}
                         validation_began=time.monotonic()
                         row['validation']=validate_cycle(polygons,row.get('path',[]),args.validation_tolerance) if row.get('path') else {'valid':False,'status':'no completed tour'}
                         row['validation_seconds']=time.monotonic()-validation_began

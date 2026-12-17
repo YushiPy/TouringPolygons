@@ -20,7 +20,11 @@ cada região, sem ordem prescrita. Uma região pode ser um ponto (um vértice),
 um segmento fechado e finito (dois vértices) ou um polígono simples de área positiva.
 São permitidos polígonos não convexos,
 interseções, contatos de borda, extremos no interior dos polígonos e `start == target`.
-Polígonos com buracos não são representáveis nesta API. As fronteiras não são obstáculos.
+Polígonos com buracos e regiões desconexas entram por
+`tpp_nonconvex_unordered_solve_regions` (e `--regions` na CLI); o contrato está em
+[buracos e regiões desconexas](tspn.md#holes-and-disconnected-regions) e vale
+igualmente para caminhos, com `start` e `target` contando como regiões-ponto na
+remoção de buracos. As fronteiras não são obstáculos.
 O pior caso continua exponencial.
 
 Pontos e segmentos são regiões convexas de dimensão zero e um, sem espessamento
@@ -65,9 +69,11 @@ diretamente sobre o caminho, com arredondamento para fora. As estatísticas
 identificam essa escolha como `lower_dimensional_region`.
 
 As peças da decomposição de um polígono não convexo permanecem **alternativas de
-uma única região**: basta visitar uma peça. Esse contrato cobre os polígonos
-simples do corpus de Paula. A entrada atual não representa uma união arbitrária
-de componentes desconectados nem polígonos com buracos.
+uma única região**: basta visitar uma peça. O mesmo vale para uma região com
+vários componentes ou com buracos: suas peças são as de todos os componentes
+(a partição de cada polígono com buracos tem só vértices da entrada e cobre-o
+exatamente), e o fecho convexo da união é a relaxação da raiz; ver
+[buracos e regiões desconexas](tspn.md#holes-and-disconnected-regions).
 
 Num polígono simples, toda peça é convexa em aritmética exata (2026-10-27). O
 particionador segue o CGAL, cujas diagonais por vértices colineares deixavam

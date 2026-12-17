@@ -919,7 +919,8 @@ class Runner:
 				input_path = Path(scratch) / "input.txt"
 				input_path.write_text(encode_instance((0.0, 0.0), (0.0, 0.0), self.polygons[task.instance],
 					OUR_MAX_CALLS, self.seconds))
-				command = [str(self.binary), *our_arguments(self.configuration)]
+				from unordered_runner import region_arguments
+				command = [str(self.binary), *our_arguments(self.configuration), *region_arguments(self.polygons[task.instance])]
 			else:
 				command = [str(VENV / "bin/python"), str(CHILD), "--archive", str(instance_archive()),
 					"--instance", task.instance, "--root", task.root, "--threads", str(self.configuration.threads),
