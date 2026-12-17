@@ -249,6 +249,10 @@ namespace tpp {
         bool cycle_share_bounds = false;
         // TSPN with a point region: solve the closed endpoint path through it.
         bool cycle_point_anchor = true;
+        // Fill every hole that some other region (or a fixed endpoint) misses,
+        // which no feasible tour needs (docs/algorithms/tspn.md, "Holes and
+        // disconnected regions"). False keeps all holes (ablation).
+        bool region_hole_removal = true;
         // Diagnostic JSONL, including every in-flight cycle input; empty disables I/O.
         std::string oracle_capture_file;
         // Sampling for long runs: keep every k-th call (0: none) plus the calls
@@ -388,6 +392,10 @@ namespace tpp {
 		// TSPN only: index of the point region the tour was anchored at (the
 		// cycle was solved as a closed endpoint path through it), or max.
 		size_t cycle_point_anchor = std::numeric_limits<size_t>::max();
+		// Regions given with holes or several components: the holes given, the
+		// holes no tour needs (filled before the search) and the regions still
+		// general after that (holes or several components).
+		size_t region_holes = 0, region_holes_filled = 0, general_regions = 0;
 		size_t polygon_vertices_min = std::numeric_limits<size_t>::max();
 		size_t polygon_vertices_max = 0;
 		double order_space_log2 = 0.0;
@@ -528,6 +536,31 @@ namespace tpp {
 	// above; convex relaxations use the independently certified cycle solver.
 	UnorderedTppSolveResult tpp_nonconvex_tspn_solve(
 		const std::vector<std::vector<Vector2>> &polygons,
+		const UnorderedTppSolveOptions &options = {}
+	);
+
+	// One connected piece of a region: a point (one vertex), a closed segment
+	// (two) or a simple polygon of positive area, either orientation, minus the
+	// open interiors of its holes. Holes are simple polygons of positive area,
+	// strictly inside the outer polygon and pairwise disjoint (closed sets that
+	// do not touch); only polygons have holes.
+	struct TspnRegionComponent {
+		std::vector<Vector2> outer;
+		std::vector<std::vector<Vector2>> holes;
+	};
+	// A region is the union of its components, which may overlap or touch.
+	using TspnRegion = std::vector<TspnRegionComponent>;
+	// The same solvers for regions with holes or several components
+	// (docs/algorithms/tspn.md, "Holes and disconnected regions"). A region
+	// with one component and no holes is the plain polygon of the overloads
+	// above, with identical results. order and the trace name regions.
+	UnorderedTppSolveResult tpp_nonconvex_unordered_solve_regions(
+		const Vector2 &start, const Vector2 &target,
+		const std::vector<TspnRegion> &regions,
+		const UnorderedTppSolveOptions &options = {}
+	);
+	UnorderedTppSolveResult tpp_nonconvex_tspn_solve_regions(
+		const std::vector<TspnRegion> &regions,
 		const UnorderedTppSolveOptions &options = {}
 	);
 }

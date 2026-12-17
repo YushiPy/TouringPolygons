@@ -863,6 +863,218 @@ void subtree_threads() {
     require(checkpoint_resumes>0,"Some capped searches resumed from their checkpoints");
     std::filesystem::remove_all(directory);
 }
+// Holes and disconnected regions (docs/algorithms/tspn.md).
+using Regions=std::vector<tpp::TspnRegion>;
+double signed_area(const Polygon &ring) {
+    double area=0;for(size_t i=0;i<ring.size();++i)area+=ring[i].cross(ring[(i+1)%ring.size()]);return area/2;
+}
+tpp::unordered_detail::RegionShape shape_of(const tpp::TspnRegion &region) {
+    tpp::unordered_detail::RegionShape shape;
+    for(const auto &component:region) {
+        auto outer=component.outer;
+        if(outer.size()>=3&&signed_area(outer)<0)std::reverse(outer.begin(),outer.end());
+        shape.components.push_back(outer);
+        auto holes=component.holes;
+        for(auto &hole:holes)if(signed_area(hole)<0)std::reverse(hole.begin(),hole.end());
+        shape.holes.push_back(holes);
+    }
+    return shape;
+}
+bool covered_regions(const Polygon &q,const Regions &regions) {
+    return q.size()>=2&&q.front()==q.back()&&std::all_of(regions.begin(),regions.end(),[&](const auto &region) {
+        return tpp::unordered_detail::region_contact(q,shape_of(region),1e-8).distance<=1e-8;
+    });
+}
+// Exhaustive cyclic orders and pieces, the pieces from the same decomposition.
+std::pair<double,double> enumerate_regions(const Regions &regions) {
+    if(regions.size()<2)return {0,0};
+    std::vector<std::vector<Polygon>> pieces;
+    for(const auto &region:regions)pieces.push_back(tpp::unordered_detail::region_convex_pieces(shape_of(region)));
+    std::vector<size_t> order(regions.size());std::iota(order.begin(),order.end(),0);
+    double lower=INFINITY,upper=INFINITY;
+    do {
+        Polygons selected;
+        std::function<void(size_t)> visit=[&](size_t i) {
+            if(i==regions.size()) {
+                const auto r=tpp::tpp_convex_solve_cycle(selected);
+                require(r.status==tpp::ConvexCycleStatus::Optimal,"Region enumeration cycle oracle");
+                lower=std::min(lower,r.certificate.lower_bound);upper=std::min(upper,r.certificate.upper_bound);return;
+            }
+            for(const auto &piece:pieces[order[i]]){selected.push_back(piece);visit(i+1);selected.pop_back();}
+        };
+        visit(0);
+    } while(std::next_permutation(order.begin()+1,order.end()));
+    return {lower,upper};
+}
+size_t region_cases=0,region_decompositions=0,region_hole_fills=0;
+void check_regions(const Regions &regions,bool hole_kept=true) {
+    const auto [lower,upper]=enumerate_regions(regions);
+    auto agrees=[&](const tpp::UnorderedTppSolveResult &r,bool exact) {
+        return covered_regions(r.path,regions)&&r.lower_bound<=upper+1e-7&&r.upper_bound>=lower-1e-7
+            &&(!exact||(r.exact&&std::abs(r.upper_bound-upper)<=1e-7+1e-9*upper));
+    };
+    const auto r=tpp::tpp_nonconvex_tspn_solve_regions(regions);
+    require(agrees(r,true),"Regions: B&B against exhaustive orders and pieces");
+    require(!hole_kept||r.general_regions>0,"Regions: a general region remains");
+    region_hole_fills+=r.region_holes_filled;
+    for(auto storage:{tpp::UnorderedSequenceStorage::Native,tpp::UnorderedSequenceStorage::Deltas}) {
+        tpp::UnorderedTppSolveOptions options;options.sequence_storage=storage;
+        const auto alternative=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+        require(alternative.lower_bound==r.lower_bound&&alternative.upper_bound==r.upper_bound&&alternative.calls==r.calls,
+            "Regions: sequence storage preserves the search");
+    }
+    tpp::UnorderedTppSolveOptions parallel;parallel.threads=2;
+    require(agrees(tpp::tpp_nonconvex_tspn_solve_regions(regions,parallel),true),"Regions: parallel siblings");
+    tpp::UnorderedTppSolveOptions dfs;dfs.search_strategy=tpp::UnorderedSearchStrategy::DfsBfs;
+    require(agrees(tpp::tpp_nonconvex_tspn_solve_regions(regions,dfs),true),"Regions: DFS/BFS");
+    tpp::UnorderedTppSolveOptions portfolio;portfolio.portfolio=true;
+    require(agrees(tpp::tpp_nonconvex_tspn_solve_regions(regions,portfolio),true),"Regions: portfolio");
+    tpp::UnorderedTppSolveOptions ils;ils.primal_ils_fraction=0.02;ils.max_seconds=2;ils.primal_ils_reorder=3;ils.primal_ils_swap=true;
+    require(agrees(tpp::tpp_nonconvex_tspn_solve_regions(regions,ils),true),"Regions: primal ILS");
+    tpp::UnorderedTppSolveOptions heuristics;heuristics.bidirectional_initial_heuristic=true;heuristics.sampled_perimeter_initial_heuristic=true;
+    heuristics.relocate_initial_heuristic=true;heuristics.cycle_primal_starts=true;
+    require(agrees(tpp::tpp_nonconvex_tspn_solve_regions(regions,heuristics),true),"Regions: initial heuristics");
+    for(size_t cap:{0,1,3,10}) {
+        tpp::UnorderedTppSolveOptions options;options.max_calls=cap;
+        const auto limited=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+        require((limited.path.empty()||covered_regions(limited.path,regions))&&limited.calls<=cap
+            &&limited.lower_bound<=upper+1e-7&&limited.upper_bound>=lower-1e-7,"Regions: interrupted bounds");
+    }
+    region_decompositions+=r.decomposition_branches>0;
+    ++region_cases;
+}
+void holed_decompositions() {
+    std::mt19937 rng(171226);
+    std::uniform_real_distribution<double> unit(0,1);
+    std::uniform_int_distribution<int> grid(-4,3);
+    size_t checked=0;
+    for(size_t trial=0;trial<200;++trial) {
+        Polygon outer;
+        if(trial%3==0)outer=box(-6,-6,12,12);
+        else {
+            // A star polygon whose edges stay outside the disk of radius 5.2.
+            const size_t m=12+trial%9;
+            for(size_t i=0;i<m;++i) {
+                const double angle=2*M_PI*(i+0.4*unit(rng))/m,radius=6+4*unit(rng);
+                outer.push_back({radius*std::cos(angle),radius*std::sin(angle)});
+            }
+        }
+        if(trial%2)std::reverse(outer.begin(),outer.end());
+        Polygons holes;
+        for(size_t attempt=0;attempt<4+trial%5;++attempt) {
+            // Integer boxes and L-shapes (many collinear configurations), each in [-4,3.5].
+            const double x=trial%4==1?grid(rng):-3.5+6*unit(rng),y=trial%4==1?grid(rng):-3.5+6*unit(rng);
+            Polygon hole=attempt%3==2?Polygon{{x,y},{x+1,y},{x+1,y+.5},{x+.5,y+.5},{x+.5,y+1},{x,y+1}}:box(x,y,1,1);
+            bool apart=true;
+            for(const auto &other:holes) {
+                double ax=INFINITY,ay=INFINITY,bx=-INFINITY,by=-INFINITY;for(auto v:other){ax=std::min(ax,v.x);ay=std::min(ay,v.y);bx=std::max(bx,v.x);by=std::max(by,v.y);}
+                if(!(x+1<ax||x>bx||y+1<ay||y>by))apart=false;
+            }
+            if(!apart)continue;
+            if(attempt%2)std::reverse(hole.begin(),hole.end());
+            holes.push_back(hole);
+        }
+        const auto pieces=tpp::decompose_polygon_with_holes(outer,holes);
+        double area=std::abs(signed_area(outer)),covered_area=0;
+        for(const auto &hole:holes)area-=std::abs(signed_area(hole));
+        std::vector<Vector2> inputs=outer;for(const auto &hole:holes)inputs.insert(inputs.end(),hole.begin(),hole.end());
+        for(const auto &piece:pieces) {
+            require(piece.size()>=3,"Hole decomposition: pieces are polygons");
+            for(size_t i=0;i<piece.size();++i) {
+                require(tpp::unordered_detail::turn_sign(piece[i],piece[(i+1)%piece.size()],piece[(i+2)%piece.size()])>=0,
+                    "Hole decomposition: convex counterclockwise pieces");
+                require(std::find(inputs.begin(),inputs.end(),piece[i])!=inputs.end(),"Hole decomposition: input vertices only");
+            }
+            covered_area+=signed_area(piece);
+        }
+        require(std::abs(covered_area-area)<=1e-9*area,"Hole decomposition: pieces have the region's area");
+        // Interior points lie in exactly one piece's interior (or on piece boundaries).
+        for(size_t sample=0;sample<200;++sample) {
+            const Vector2 q{-10+20*unit(rng),-10+20*unit(rng)};
+            const bool in_region=tpp::unordered_detail::strictly_inside(q,outer)&&std::none_of(holes.begin(),holes.end(),
+                [&](const auto &hole){return tpp::unordered_detail::strictly_inside(q,hole)||tpp::unordered_detail::contact(Polygon{q,q},hole,0).distance<=0;});
+            size_t strictly=0,closed=0;
+            for(const auto &piece:pieces) {
+                strictly+=tpp::unordered_detail::strictly_inside(q,piece);
+                closed+=tpp::unordered_detail::contact(Polygon{q,q},piece,0).distance<=0;
+            }
+            require(strictly<=1,"Hole decomposition: piece interiors are disjoint");
+            require(!in_region||closed>=1,"Hole decomposition: pieces cover the region");
+            require(in_region||strictly==0||!tpp::unordered_detail::strictly_inside(q,outer)||closed>=1,"Hole decomposition: no piece interior outside the region");
+            if(strictly)require(in_region,"Hole decomposition: no piece interior in a hole or outside");
+        }
+        ++checked;
+    }
+    require(checked==200,"Hole decompositions checked");
+}
+void holes_and_components() {
+    using tpp::TspnRegion;
+    auto plain=[](Polygon p){return TspnRegion{{p,{}}};};
+    const TspnRegion ring{{box(0,0,10,10),{box(2,2,6,6)}}};
+    // The other regions lie in the hole: the tour must reach the hole's boundary.
+    const Regions courtyard{ring,plain(box(3,4.5,1,1)),plain(box(6,4.5,1,1))};
+    const auto r=tpp::tpp_nonconvex_tspn_solve_regions(courtyard);
+    require(r.exact&&std::abs(r.upper_bound-(2+2*std::sqrt(7.25)))<=1e-7&&r.region_holes==1&&r.region_holes_filled==0
+        &&r.general_regions==1,"Courtyard: the hole's boundary is visited");
+    check_regions(courtyard);
+    // A region outside the hole: no tour needs it, and the hole is filled.
+    const Regions outside{ring,plain(box(3,4.5,1,1)),plain(box(6,4.5,1,1)),plain(box(12,4,1,1))};
+    const auto filled=tpp::tpp_nonconvex_tspn_solve_regions(outside);
+    const auto solid=tpp::tpp_nonconvex_tspn_solve({box(0,0,10,10),box(3,4.5,1,1),box(6,4.5,1,1),box(12,4,1,1)});
+    require(filled.region_holes_filled==1&&filled.general_regions==0&&filled.upper_bound==solid.upper_bound
+        &&filled.lower_bound==solid.lower_bound&&filled.calls==solid.calls&&filled.path==solid.path,
+        "A hole no tour needs is filled: the search of the plain polygon");
+    // Plain regions through the regions API: identical searches.
+    for(const auto &p:{Polygons{box(0,0,2,2),box(1,1,2,2),box(.5,.5,1,1)},Polygons{{{0,0},{6,0},{6,6},{4,6},{4,2},{2,2},{2,6},{0,6}},box(2.5,3,1,1)},
+        Polygons{{{1.5,.5}},box(0,0,3,3),{{-2,5},{4,6}}}}) {
+        Regions regions;for(const auto &q:p)regions.push_back(plain(q));
+        const auto a=tpp::tpp_nonconvex_tspn_solve(p),b=tpp::tpp_nonconvex_tspn_solve_regions(regions);
+        require(a.upper_bound==b.upper_bound&&a.lower_bound==b.lower_bound&&a.calls==b.calls&&a.nodes==b.nodes&&a.path==b.path
+            &&a.cycle_point_anchor==b.cycle_point_anchor,"Plain regions: the same search");
+    }
+    // Disconnected regions: either component may be visited.
+    check_regions({TspnRegion{{box(0,0),{}},{box(10,0),{}}},plain(box(4,4)),plain(box(8,6))},false);
+    check_regions({TspnRegion{{box(0,0),{}},{box(10,0),{}},{Polygon{{5,9}},{}}},plain(box(4,4)),plain(box(6,-3))},false);
+    check_regions({TspnRegion{{Polygon{{0,0},{0,6}},{}},{Polygon{{9,0}},{}}},plain(box(4,2)),TspnRegion{{box(2,7),{}},{box(7,-2),{}}}},false);
+    // Several components with holes, including a component inside another's hole.
+    check_regions({TspnRegion{{box(0,0,10,10),{box(2,2,6,6)}},{box(4.5,4.5,1,1),{}}},plain(box(3,3,1,1)),plain(box(6,3.5,1,1))});
+    // Each box lies outside the other hole, which is then filled.
+    check_regions({TspnRegion{{box(0,0,10,10),{box(1,1,3,8),box(6,1,3,8)}}},plain(box(2,4,1,1)),plain(box(7,4,1,1))},false);
+    check_regions({TspnRegion{{{{0,0},{9,0},{9,9},{5,9},{5,6},{4,6},{4,9},{0,9}},{box(1,1,2,2),box(6,1,2,3)}}},
+        plain(box(1.5,1.5,1,1)),plain(box(6.5,1.5,1,2))},false);
+    // Both holes stay: each other region has a component in each hole.
+    const TspnRegion two_holes{{box(0,0,10,10),{box(1,1,3,8),box(6,1,3,8)}}};
+    const Regions split{two_holes,TspnRegion{{box(2,4,1,1),{}},{box(7,4,1,1),{}}},TspnRegion{{box(2,6,1,1),{}},{box(7,2,1,1),{}}}};
+    const auto both=tpp::tpp_nonconvex_tspn_solve_regions(split);
+    require(both.region_holes==2&&both.region_holes_filled==0,"Two holes that every other region meets stay");
+    check_regions(split);
+    // A point region anchors the tour; the hole stays (both others meet it).
+    const Regions anchored{ring,TspnRegion{{Polygon{{4,5}},{}}},plain(box(6,4.5,1,1))};
+    const auto a=tpp::tpp_nonconvex_tspn_solve_regions(anchored);
+    require(a.exact&&a.cycle_point_anchor==1&&covered_regions(a.path,anchored)&&a.general_regions==1
+        &&std::abs(a.upper_bound-enumerate_regions(anchored).second)<=1e-7,"A point anchor with a holed region");
+    // Endpoint paths: the fixed endpoints count as regions outside a hole.
+    const auto inside=tpp::tpp_nonconvex_unordered_solve_regions({4,5},{6,5},{ring});
+    require(inside.exact&&std::abs(inside.upper_bound-6)<=1e-9&&inside.region_holes_filled==0,
+        "Endpoint path from a hole: the hole's boundary");
+    const auto across=tpp::tpp_nonconvex_unordered_solve_regions({-1,5},{6,5},{ring});
+    require(across.exact&&std::abs(across.upper_bound-7)<=1e-9&&across.region_holes_filled==1,"Endpoint outside: the hole is filled");
+    // Random rings with boxes inside and outside the hole, and split regions.
+    std::mt19937 rng(171227);std::uniform_int_distribution<int> coord(3,6);
+    for(size_t trial=0;trial<8;++trial) {
+        Regions regions{TspnRegion{{box(0,0,10,10),{box(2,2,6,6)}}}};
+        for(size_t i=0;i<1+trial%2;++i)regions.push_back(plain(box(coord(rng),coord(rng),1,1)));
+        if(trial%3==1)regions.push_back(TspnRegion{{box(coord(rng),coord(rng),1,1),{}},{box(-4,coord(rng),1,1),{}}});
+        if(trial%4==3)regions.push_back(TspnRegion{{Polygon{{double(coord(rng)),4}},{}},{box(12,2,1,1),{}}});
+        check_regions(regions,false);
+    }
+    // Invalid inputs.
+    for(const auto &bad:{Regions{TspnRegion{}},Regions{TspnRegion{{box(0,0),{}}},TspnRegion{{Polygon{{0,0},{1,1}},{box(0,0)}}}},
+        Regions{TspnRegion{{box(0,0,4,4),{Polygon{{1,1},{2,2},{3,3}}}}},plain(box(1,1))}}) {
+        bool rejected=false;try{tpp::tpp_nonconvex_tspn_solve_regions(bad);}catch(const std::invalid_argument&){rejected=true;}
+        require(rejected,"Invalid regions rejected");
+    }
+}
 int main() {
     try {
         frontier_budget();
@@ -876,6 +1088,8 @@ int main() {
         multi_insertion_bounds();
         dyadic_support_exactness();
         replacement_bounds();
+        holed_decompositions();
+        holes_and_components();
         check({});check({box(0,0)});check({box(0,0,10,10),box(12,4,1,2)});
         require(std::abs(tpp::tpp_nonconvex_tspn_solve({box(0,0,10,10),box(12,4,1,2)}).upper_bound-4)<1e-8,
                 "No artificial fixed endpoint in TSPN");
@@ -922,6 +1136,6 @@ int main() {
         bool rejected=false;try {tpp::tpp_nonconvex_tspn_solve({box(0,0)},bad);}catch(const std::invalid_argument&){rejected=true;}
         require(rejected,"Open supplied tour rejected");
         std::cout<<"TSPN tests passed: "<<cases<<" exhaustive cases with 1 and 2 threads, "<<interrupted<<" interrupted searches, "
-                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap) and 38 combined concurrency checks.\n";
+                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap) and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
     } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
 }
