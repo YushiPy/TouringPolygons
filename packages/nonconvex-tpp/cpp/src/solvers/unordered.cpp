@@ -3204,10 +3204,30 @@ namespace tpp {
 			for (auto &point : path) point = normalize(point);
 		}
 		normalized_options.absolute_gap /= divisor;
+		// A lower bound L' of the normalized instance, back in the input's
+		// units. Each normalized vertex is fl(fl(p - center) / divisor), within
+		// eta of (p - center) / divisor, since |p - center| <= divisor. The exact
+		// affine image of the input has the same optimum divided by divisor, and
+		// moving every vertex by at most eta moves each region by at most eta
+		// (Hausdorff), so an optimal tour pays at most 2 eta per region and
+		// endpoint to visit the rounded regions: OPT >= divisor (L' - 2 (k + 2) eta).
+		// Without a strict certificate, L' * divisor rounded to nearest.
+		const double eta = 2 * std::numeric_limits<double>::epsilon() + 4 * std::numeric_limits<double>::denorm_min();
+		const double rounding_loss = 2 * double(input.size() + 2) * eta;
+		auto strict_lower = [&, strict = options.strict_certificate](double normalized) {
+			if (!strict) return normalized * divisor;
+			if (!std::isfinite(normalized)) return normalized;
+			const double down = -std::numeric_limits<double>::infinity();
+			const double shifted = std::nextafter(normalized - rounding_loss, down);
+			const double scaled = shifted * divisor;
+			// Round the product down: one step below it covers the rounding.
+			const double bound = std::nextafter(scaled - std::abs(scaled) * std::numeric_limits<double>::epsilon(), down);
+			return std::max(0.0, bound);
+		};
 		if (options.progress) {
 			// The search runs on normalized coordinates; report original lengths.
-			normalized_options.progress = [report = options.progress, divisor](UnorderedTppProgress progress) {
-				if (std::isfinite(progress.lower_bound)) progress.lower_bound *= divisor;
+			normalized_options.progress = [report = options.progress, divisor, &strict_lower](UnorderedTppProgress progress) {
+				if (std::isfinite(progress.lower_bound)) progress.lower_bound = strict_lower(progress.lower_bound);
 				if (std::isfinite(progress.upper_bound)) progress.upper_bound *= divisor;
 				report(progress);
 			};
@@ -3223,16 +3243,16 @@ namespace tpp {
 		auto scale_length = [&](double &value) {
 			if (std::isfinite(value)) value *= divisor;
 		};
-		scale_length(result.lower_bound);
+		result.lower_bound = strict_lower(result.lower_bound);
+		result.initial_lower_bound = strict_lower(result.initial_lower_bound);
+		result.frontier_discarded_bound = strict_lower(result.frontier_discarded_bound);
 		scale_length(result.upper_bound);
-		scale_length(result.initial_lower_bound);
 		scale_length(result.initial_upper_bound);
 		scale_length(result.initial_length);
 		scale_length(result.incumbent_length);
 		scale_length(result.first_best_update_length);
 		scale_length(result.final_length);
 		scale_length(result.final_absolute_gap);
-		scale_length(result.frontier_discarded_bound);
 		for (auto &point : result.path) point = {
 			std::fma(point.x, divisor, center.x),
 			std::fma(point.y, divisor, center.y),
@@ -3258,7 +3278,7 @@ namespace tpp {
 				std::fma(point.y, divisor, center.y),
 			};
 			if(!cycle && event.path.size()>=2) {event.path.front()=start; event.path.back()=target;}
-			if (std::isfinite(event.lower_bound)) event.lower_bound *= divisor;
+			if (std::isfinite(event.lower_bound)) event.lower_bound = strict_lower(event.lower_bound);
 			if (std::isfinite(event.upper_bound)) event.upper_bound *= divisor;
 			if (std::isfinite(event.length)) event.length *= divisor;
 			if(endpoint_correction>0) {
@@ -3311,6 +3331,107 @@ namespace tpp {
 				visits.emplace_back(input_contact(result.path, i, options.feasibility_tolerance).position, i);
 			std::sort(visits.begin(), visits.end());
 			for (auto [position, index] : visits) result.order.push_back(index);
+		}
+		if (options.strict_certificate && result.path.size() >= 2) {
+			// Every region is met exactly. A region met only within the
+			// tolerance gets a detour from the path's closest point P to a point
+			// T with the segment PT exactly meeting it: the computed closest point
+			// N, then points from N toward the region's vertex nearest to N, and
+			// at last that vertex, which always is in the region.
+			auto meets = [&](const Polygon &path, size_t i) {
+				return shapes && (*shapes)[i].general() ? path_meets_shape(path, (*shapes)[i]) : path_meets_region(path, input[i]);
+			};
+			bool changed = false;
+			for (size_t region = 0; region < input.size(); ++region) {
+				if (meets(result.path, region)) continue;
+				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
+				const size_t segment = std::min(size_t(std::max(0.0, std::floor(std::isfinite(missing.position) ? missing.position : 0.0))), result.path.size() - 2);
+				const double rate = std::clamp(std::isfinite(missing.position) ? missing.position - double(segment) : 0.0, 0.0, 1.0);
+				const Vector2 point = result.path[segment] + (result.path[segment + 1] - result.path[segment]) * rate;
+				const Contact near = shapes && (*shapes)[region].general()
+					? region_contact(Polygon{point, point}, (*shapes)[region], 0) : contact(Polygon{point, point}, input[region], 0);
+				const Vector2 nearest = near.distance > 0 ? near.polygon_point : point;
+				Vector2 vertex = input[region].front();
+				auto consider = [&](const Polygon &ring) {
+					for (auto v : ring) if ((v - nearest).length_squared() < (vertex - nearest).length_squared()) vertex = v;
+				};
+				if (shapes && (*shapes)[region].general()) {
+					vertex = (*shapes)[region].components.front().front();
+					for (const auto &component : (*shapes)[region].components) consider(component);
+				} else consider(input[region]);
+				// The edge of the region closest to P: a short step across it, on
+				// either side, crosses it (the exact test decides which side).
+				Vector2 edge_a = vertex, edge_b = vertex;
+				double edge_distance = std::numeric_limits<double>::infinity();
+				auto closest_edge = [&](const Polygon &ring) {
+					for (size_t j = 0; j < ring.size(); ++j) {
+						const Vector2 a = ring[j], b = ring[(j + 1) % ring.size()], e = b - a;
+						const double squared = e.length_squared();
+						const double t = squared == 0 ? 0 : std::clamp((point - a).dot(e) / squared, 0.0, 1.0);
+						const double d = (point - (a + e * t)).length();
+						if (d < edge_distance) { edge_distance = d; edge_a = a; edge_b = b; }
+					}
+				};
+				if (shapes && (*shapes)[region].general()) {
+					const auto &shape = (*shapes)[region];
+					for (size_t c = 0; c < shape.components.size(); ++c) {
+						closest_edge(shape.components[c]);
+						for (const auto &hole : shape.holes[c]) closest_edge(hole);
+					}
+				} else closest_edge(input[region]);
+				Vector2 goal = vertex;
+				bool found = meets(Polygon{point, nearest}, region);
+				if (found) goal = nearest;
+				const Vector2 along = edge_b - edge_a;
+				if (!found && along.length_squared() > 0) {
+					const double norm = along.length();
+					const Vector2 normal{-along.y / norm, along.x / norm};
+					const double scale = std::max({std::abs(point.x), std::abs(point.y), norm});
+					double step = std::max(2 * (std::isfinite(edge_distance) ? edge_distance : 0.0), scale * 0x1p-50);
+					for (int k = 0; k < 64 && !found && step <= 2 * norm; ++k, step *= 2)
+						for (double side : {1.0, -1.0}) {
+							const Vector2 candidate = point + normal * (side * step);
+							if (meets(Polygon{point, candidate}, region)) { goal = candidate; found = true; break; }
+						}
+				}
+				if (!found) for (double t = 0x1p-48; t < 1; t *= 16) {
+					const Vector2 candidate = nearest + (vertex - nearest) * t;
+					if (meets(Polygon{point, candidate}, region)) { goal = candidate; break; }
+				}
+				result.path.insert(result.path.begin() + segment + 1, {point, goal, point});
+				changed = true;
+			}
+			for (size_t region = 0; region < input.size(); ++region)
+				if (!meets(result.path, region)) throw std::runtime_error("Strict certificate: a region is not met exactly.");
+			if (!cycle && !(result.path.front() == start && result.path.back() == target))
+				throw std::runtime_error("Strict certificate: the path does not end at the endpoints.");
+			if (cycle && !(result.path.front() == result.path.back()))
+				throw std::runtime_error("Strict certificate: the tour is not closed.");
+			// Length rounded upward: each computed segment length is within a
+			// relative 4 eps of the exact one (two subtractions, two squares, a
+			// sum and a square root), and every addition is followed by one step up.
+			const double up = std::numeric_limits<double>::infinity(), eps = std::numeric_limits<double>::epsilon();
+			double length = 0;
+			for (size_t i = 0; i + 1 < result.path.size(); ++i) {
+				const Vector2 d = result.path[i + 1] - result.path[i];
+				const double piece = std::sqrt(d.x * d.x + d.y * d.y);
+				length = std::nextafter(length + std::nextafter(piece * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up), up);
+			}
+			result.upper_bound = length;
+			result.lower_bound = std::min(result.lower_bound, result.upper_bound);
+			const double gap = options.absolute_gap + options.relative_gap * std::abs(result.upper_bound);
+			result.exact = result.upper_bound - result.lower_bound <= gap;
+			if (result.exact) result.termination = UnorderedTppTermination::Optimal;
+			else if (result.termination == UnorderedTppTermination::Optimal)
+				result.termination = UnorderedTppTermination::NumericalLimit;
+			if (changed) {
+				result.order.clear();
+				std::vector<std::pair<double, size_t>> visits;
+				for (size_t i = 0; i < input.size(); ++i)
+					visits.emplace_back(input_contact(result.path, i, options.feasibility_tolerance).position, i);
+				std::sort(visits.begin(), visits.end());
+				for (auto [position, index] : visits) result.order.push_back(index);
+			}
 		}
 		result.final_length = result.upper_bound;
 		if(endpoint_correction>0) {

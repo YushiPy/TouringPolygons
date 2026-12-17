@@ -166,6 +166,61 @@ every search option of the plain checks. Fixed-endpoint paths from inside a
 hole and the identity of the plain search through the regions API are
 checked too.
 
+## Strict certificate
+
+`options.strict_certificate`, on by default since 2026-12-17
+(`tpp-unordered --tolerant-certificate` turns it off), makes the result a
+certificate of the input as given, with no tolerance. It changes only
+the last steps of `solve_unordered`, after the search; the search, its nodes
+and its oracle calls are those of the plain mode.
+
+- **Lower bounds.** The search runs on normalized coordinates
+  `fl(fl(p - center) / divisor)`, which round every vertex by at most
+  `eta = 2 eps` (plus a subnormal margin) in normalized units, because
+  `|p - center| <= divisor`. Moving every vertex of a simple polygon by at most
+  `eta` moves each point of the region by at most `eta` (Hausdorff), also for a
+  polygon with holes, and the exact affine image of the input has the same
+  optimum divided by `divisor`. An optimal tour of the input therefore gives a
+  tour of the rounded instance at most `2 eta` longer per region and endpoint,
+  so `OPT >= divisor (L' - 2 (k + 2) eta)` for any lower bound `L'` of the
+  rounded instance. Every reported lower bound (result, initial bound,
+  discarded frontier bound, trace and progress) is `L'` shifted by this amount
+  and multiplied back with downward rounding. Lower bounds never depend on the
+  feasibility tolerance: a tolerance only enlarges the regions, which lowers
+  the optimum.
+- **The tour.** Each region must be met by the returned tour exactly:
+  `path_meets_region` and `path_meets_shape` decide it with exact orientation
+  signs (`turn_sign`), closed segments, points and segments as regions, and
+  the hole rule of the previous section. A region met only within
+  `feasibility_tolerance` gets a detour `P, T, P` from the tour's closest point
+  `P`, where the segment `PT` meets the region exactly. `T` is the computed
+  closest point if that suffices; else `P` plus a step perpendicular to the
+  region's edge closest to `P`, on either side, starting at twice the computed
+  distance and doubling (a step across the edge crosses it, and the exact test
+  decides which side worked); else points toward the region's nearest vertex,
+  and at last that vertex, which always belongs to the region. The detour
+  adds twice the distance to `T`. A first version without the perpendicular
+  steps moved along an edge from a point just outside it and fell back to the
+  vertex on 11 of Fekete's 558 instances, raising the length by up to 4.6%.
+- **The upper bound** is the length of that tour rounded upward: each segment
+  length gets a relative `4 eps` and every addition one step up.
+
+The status `exact` is decided again with these bounds. The plain mode keeps
+the tolerance semantics of Fekete et al.'s solver, whose tours may miss a
+region by its feasibility tolerance; its bounds are rounded to nearest after
+normalization. `tpp-tspn-tests` checks the exact predicates, 40 random
+instances in both modes (far from the origin, so that normalization rounds),
+and a loose tolerance that the strict tour must still beat exactly.
+
+On Fekete's 558 instances (configuration C: gap 0.1%, one thread, 60 s, Mac
+M4 Pro, both modes back to back per instance), the plain tours of 421
+instances miss some region by up to 2.9e-11; every strict tour meets every
+region exactly by the independent validator (`validate_cycle`). The strict
+mode closed the same 557 instances, with the same oracle calls on all of them,
+upper bounds higher by at most a relative 1.3e-14 and lower bounds lower by at
+most 2.5e-14. It costs a median of 0.065 ms per instance (90th percentile
+1.9 ms), within the timing noise of the machine.
+
 ## Cooperative search portfolio
 
 Set `options.portfolio=true` or use `tpp-unordered --cycle --portfolio` for two

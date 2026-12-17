@@ -136,4 +136,12 @@ namespace tpp::unordered_detail {
 	std::vector<Polygon> region_convex_pieces(const RegionShape &shape);
 	// Exact: q lies in the open interior of the simple polygon (either orientation).
 	bool strictly_inside(Vector2 q, const Polygon &polygon);
+	// Exact tests of a visit (docs/algorithms/tspn.md, "Strict certificate"):
+	// the closed segments ab and cd share a point; the path meets the closed
+	// region (a point, a segment or a simple polygon); the path meets the
+	// region of a shape (some component, minus the open interiors of its
+	// holes). Every sign comes from turn_sign, so no tolerance is involved.
+	bool segments_meet(Vector2 a, Vector2 b, Vector2 c, Vector2 d);
+	bool path_meets_region(const Polygon &path, const Polygon &region);
+	bool path_meets_shape(const Polygon &path, const RegionShape &shape);
 }
