@@ -228,7 +228,9 @@ namespace tpp {
 		}
 		std::mutex mutex;
 		std::condition_variable changed;
-		std::vector<Node> pool; // a heap in Later order, sequences packed
+		// A heap in Later order, sequences packed. A deque, so that the frontier
+		// is handed over without a second copy of its nodes.
+		std::deque<Node> pool;
 		size_t active, waiting = 0;
 		bool finished = false, checkpointing = false;
 		uint64_t epoch = 0;
@@ -242,7 +244,7 @@ namespace tpp {
 		std::vector<char> exited;
 		std::vector<std::vector<PackedSeed>> snapshots;
 		std::vector<double> snapshot_settled;
-		std::vector<std::vector<Node>> leftovers;
+		std::vector<std::deque<Node>> leftovers;
 		std::vector<double> settled;
 		void refresh() {
 			pool_min.store(pool.empty() ? std::numeric_limits<double>::infinity() : pool.front().bound, std::memory_order_relaxed);
@@ -287,7 +289,7 @@ namespace tpp {
 			acked[worker] = epoch; changed.notify_all();
 		}
 		// A worker's open nodes and pruned bounds when it returns (once).
-		void leave(size_t worker, std::vector<Node> open, double settled_bound) {
+		void leave(size_t worker, std::deque<Node> open, double settled_bound) {
 			std::lock_guard lock(mutex);
 			if (exited[worker]) return;
 			exited[worker] = 1; leftovers[worker] = std::move(open); settled[worker] = settled_bound;
@@ -437,14 +439,22 @@ namespace {
                 work->acknowledge(worker,std::move(copy),settled_bound);seen=epoch;
             }
         }
-        // Every open node, removed, with self-contained packed sequences.
-        std::vector<Node> release() {
-            std::vector<Node> open;open.reserve(heap.size()+stack.size());
-            for(auto *nodes:{&heap,&stack})for(auto &node:*nodes) {
+        // Every open node, removed, with self-contained packed sequences. The
+        // heap's deque is moved and the stack's nodes are freed as they move:
+        // copying them into a new container would briefly hold the whole
+        // frontier twice, past the memory budget it has just filled.
+        std::deque<Node> release() {
+            // Packed sequences are already self-contained and stay as they are.
+            const auto pack=[&](Node &node) {
+                if(node.sequence.packed_bytes())return;
                 node.sequence.restore(index_bytes);node.sequence.make_packed(index_bytes);
-                open.push_back(std::move(node));
+            };
+            std::deque<Node> open=std::move(heap);heap=std::deque<Node>{};
+            for(auto &node:open)pack(node);
+            while(!stack.empty()) {
+                pack(stack.front());open.push_back(std::move(stack.front()));stack.pop_front();
             }
-            heap.clear();stack.clear();bounds.clear();heap.shrink_to_fit();
+            stack=std::deque<Node>{};bounds.clear();
             sequence_bytes=payload_bytes=0;deep=false;
             return open;
         }
@@ -548,12 +558,15 @@ namespace {
         double settled=std::numeric_limits<double>::infinity();
         double absolute_gap=0,relative_gap=0;
         Polygon path;
-        std::vector<PackedSeed> seeds;
     };
     constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','2'};
     // Format 1 had no `settled` nor gaps: resuming one could overstate the bound.
     constexpr char checkpoint_magic_1[8]={'T','P','P','C','K','P','T','1'};
-    void write_checkpoint(const std::string &file,const Checkpoint &checkpoint) {
+    // Writes the header of `checkpoint` and then the `count` seeds that `each`
+    // passes to its callback (bound and packed bytes), so that a large frontier
+    // is written from where it is, without a copy in memory.
+    template<class Each>
+    void write_checkpoint(const std::string &file,const Checkpoint &checkpoint,uint64_t count,Each &&each) {
         const std::string temporary=file+".tmp";
         {
             std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
@@ -565,17 +578,24 @@ namespace {
             put(checkpoint.settled);put(checkpoint.absolute_gap);put(checkpoint.relative_gap);
             put(uint64_t(checkpoint.path.size()));
             for(auto v:checkpoint.path){put(v.x);put(v.y);}
-            put(uint64_t(checkpoint.seeds.size()));
-            for(const auto &[bound,bytes]:checkpoint.seeds) {
+            put(count);
+            uint64_t written=0;
+            each([&](double bound,const std::vector<uint8_t> &bytes) {
                 put(bound);put(uint32_t(bytes.size()));
                 out.write(reinterpret_cast<const char *>(bytes.data()),std::streamsize(bytes.size()));
-            }
+                ++written;
+            });
+            if(written!=count)throw std::logic_error("Checkpoint seed count mismatch.");
             out.flush();
             if(!out)throw std::runtime_error("Writing the checkpoint "+temporary+" failed.");
         }
         std::filesystem::rename(temporary,file);
     }
-    std::optional<Checkpoint> read_checkpoint(const std::string &file) {
+    // Reads the header and path, passes them to `check` before any seed, and
+    // then passes each seed (bound and packed bytes) to `seed`, so that a large
+    // frontier goes straight to where it is used. The returned seeds are empty.
+    template<class Check,class Seed>
+    std::optional<Checkpoint> read_checkpoint(const std::string &file,Check &&check,Seed &&seed) {
         std::ifstream in(file,std::ios::binary);
         if(!in)return std::nullopt;
         Checkpoint checkpoint;
@@ -599,13 +619,14 @@ namespace {
         for(auto &v:checkpoint.path){get(v.x);get(v.y);}
         uint64_t count=0;get(count);
         if(count>(uint64_t(1)<<34))throw std::runtime_error("Corrupt checkpoint seed count in "+file);
-        checkpoint.seeds.resize(count);
-        for(auto &[bound,bytes]:checkpoint.seeds) {
-            uint32_t size=0;get(bound);get(size);
+        check(checkpoint);
+        for(uint64_t i=0;i<count;++i) {
+            double bound=0;uint32_t size=0;get(bound);get(size);
             if(size>(uint32_t(1)<<24)||!std::isfinite(bound))throw std::runtime_error("Corrupt checkpoint seed in "+file);
-            bytes.resize(size);
+            std::vector<uint8_t> bytes(size);
             in.read(reinterpret_cast<char *>(bytes.data()),std::streamsize(size));
             if(!in)throw std::runtime_error("Truncated checkpoint "+file);
+            seed(bound,std::move(bytes));
         }
         return checkpoint;
     }
@@ -2296,27 +2317,29 @@ namespace tpp {
 		size_t serial = 1;
 		// Open nodes for the subtree threads: the frontier when it fills its
 		// budget, or the seeds of a checkpoint (the search then resumes there).
-		std::vector<Node> handed;
+		std::deque<Node> handed;
 		bool hand_off = false;
 		double subtree_floor = std::numeric_limits<double>::infinity();
 		const uint64_t fingerprint = subtree_parallel ? instance_fingerprint(start, target, input, cycle, shapes) : 0;
 		if (subtree_parallel && !options.checkpoint_file.empty()) {
-			if (auto loaded = read_checkpoint(options.checkpoint_file)) {
-				if (loaded->fingerprint != fingerprint || loaded->regions != n || loaded->cycle != uint8_t(cycle)
-					|| loaded->index_bytes != index_bytes)
+			const auto check = [&](const Checkpoint &loaded) {
+				if (loaded.fingerprint != fingerprint || loaded.regions != n || loaded.cycle != uint8_t(cycle)
+					|| loaded.index_bytes != index_bytes)
 					throw std::invalid_argument("Checkpoint " + options.checkpoint_file + " belongs to another instance or build.");
-				if (options.absolute_gap < loaded->absolute_gap || options.relative_gap < loaded->relative_gap)
+				if (options.absolute_gap < loaded.absolute_gap || options.relative_gap < loaded.relative_gap)
 					throw std::invalid_argument("Checkpoint " + options.checkpoint_file
 						+ " pruned subtrees with a larger gap than asked now; delete it to start over.");
+			};
+			const auto seed = [&](double bound, std::vector<uint8_t> bytes) {
+				auto sequence = NodeSequence::from_packed(std::move(bytes));
+				sequence.restore(index_bytes);
+				for (auto e : sequence) if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
+				sequence.make_packed(index_bytes);
+				handed.push_back(Node{std::move(sequence), {}, bound, serial++});
+			};
+			if (auto loaded = read_checkpoint(options.checkpoint_file, check, seed)) {
 				settled_bound = std::min(settled_bound, loaded->settled);
 				if (!loaded->path.empty()) improve(loaded->path, "checkpoint");
-				for (auto &[bound, bytes] : loaded->seeds) {
-					auto sequence = NodeSequence::from_packed(std::move(bytes));
-					sequence.restore(index_bytes);
-					for (auto e : sequence) if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
-					sequence.make_packed(index_bytes);
-					handed.push_back(Node{std::move(sequence), {}, bound, serial++});
-				}
 				queue.release();
 				result.checkpoint_resumed = true;
 				result.checkpoint_prior_nodes = loaded->nodes;
@@ -2979,7 +3002,7 @@ namespace tpp {
 			};
 			std::vector<UnorderedTppSolveResult> runs(threads);
 			std::vector<std::exception_ptr> errors(threads);
-			// Copies every open node: the pool, and each running thread's stack
+			// Writes every open node: the pool, and each running thread's stack
 			// once it has acknowledged (new takes wait meanwhile), or the nodes
 			// of a thread that has returned. Gives up on a thread busy for 60 s.
 			auto checkpoint = [&](bool final) {
@@ -2988,6 +3011,9 @@ namespace tpp {
 				saved.index_bytes = uint8_t(index_bytes);
 				saved.absolute_gap = options.absolute_gap; saved.relative_gap = options.relative_gap;
 				saved.settled = settled_bound;
+				// Taken before the seeds: a better incumbent found meanwhile only
+				// prunes more, and the settled bounds of the workers cover that.
+				saved.path = shared.best_path();
 				{
 					std::unique_lock lock(work->mutex);
 					auto ready = [&] {
@@ -3006,23 +3032,38 @@ namespace tpp {
 							}
 						}
 					}
-					for (const auto &node : work->pool) saved.seeds.emplace_back(node.bound, *node.sequence.packed_bytes());
+					// The seeds are written under the lock, straight from the pool,
+					// the leftovers and the snapshots: a copy of a frontier that
+					// fills its memory budget would not fit next to it.
+					uint64_t count = work->pool.size();
 					for (size_t w = 0; w < threads; ++w) {
 						if (work->exited[w]) {
-							for (const auto &node : work->leftovers[w]) saved.seeds.emplace_back(node.bound, *node.sequence.packed_bytes());
+							count += work->leftovers[w].size();
 							saved.settled = std::min(saved.settled, work->settled[w]);
 						} else {
-							for (const auto &seed : work->snapshots[w]) saved.seeds.push_back(seed);
+							count += work->snapshots[w].size();
 							saved.settled = std::min(saved.settled, work->snapshot_settled[w]);
 						}
 					}
+					// After the threads return, their nodes are already in the result.
+					saved.nodes = result.checkpoint_prior_nodes + result.nodes + (final ? 0 : work->node_count());
+					saved.seconds = result.checkpoint_prior_seconds + elapsed();
+					try {
+						write_checkpoint(options.checkpoint_file, saved, count, [&](const auto &emit) {
+							for (const auto &node : work->pool) emit(node.bound, *node.sequence.packed_bytes());
+							for (size_t w = 0; w < threads; ++w) {
+								if (work->exited[w])
+									for (const auto &node : work->leftovers[w]) emit(node.bound, *node.sequence.packed_bytes());
+								else
+									for (const auto &[bound, bytes] : work->snapshots[w]) emit(bound, bytes);
+							}
+						});
+					} catch (...) {
+						work->checkpointing = false; work->changed.notify_all();
+						throw;
+					}
 					work->checkpointing = false; work->changed.notify_all();
 				}
-				saved.path = shared.best_path();
-				// After the threads return, their nodes are already in the result.
-				saved.nodes = result.checkpoint_prior_nodes + result.nodes + (final ? 0 : work->node_count());
-				saved.seconds = result.checkpoint_prior_seconds + elapsed();
-				write_checkpoint(options.checkpoint_file, saved);
 				++result.checkpoint_writes;
 			};
 			{
