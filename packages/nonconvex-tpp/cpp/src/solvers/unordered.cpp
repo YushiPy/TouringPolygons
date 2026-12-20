@@ -3466,6 +3466,9 @@ namespace tpp {
 			double length = 0;
 			for (size_t i = 0; i + 1 < result.path.size(); ++i) {
 				const Vector2 d = result.path[i + 1] - result.path[i];
+				// Equal points (the only case with d exactly zero) add nothing:
+				// a zero optimum, as for two touching regions, stays exactly zero.
+				if (d.x == 0 && d.y == 0) continue;
 				const double piece = std::sqrt(d.x * d.x + d.y * d.y);
 				length = std::nextafter(length + std::nextafter(piece * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up), up);
 			}
