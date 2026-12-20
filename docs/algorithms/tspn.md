@@ -214,7 +214,10 @@ and its oracle calls are those of the plain mode.
   steps moved along an edge from a point just outside it and fell back to the
   vertex on 11 of Fekete's 558 instances, raising the length by up to 4.6%.
 - **The upper bound** is the length of that tour rounded upward: each segment
-  length gets a relative `4 eps` and every addition one step up.
+  length gets a relative `4 eps` and every addition one step up. A segment between
+  equal points adds nothing, so a zero optimum (two touching regions) stays
+  exactly zero; before 2026-12-20 it became `6e-323` and an instance with
+  `absolute_gap = 0` ended uncertified.
 
 The status `exact` is decided again with these bounds. The plain mode keeps
 the tolerance semantics of Fekete et al.'s solver, whose tours may miss a
