@@ -159,6 +159,9 @@ namespace {
 		SmallIndex branch_polygon, branch_piece, branch_position;
 		bool refined = false;
 		bool learning_pending = false;
+		// Solved again with gap zero because its tour visited every region
+		// while its bound stayed below the cutoff (see the branching step).
+		bool exact_solved = false;
 		const std::vector<int> &active_features() const { return extras.get().active_features; }
 		const std::vector<tpp::ConvexRationalPoint> &dual() const { return extras.get().dual; }
 		double relaxed_length() const { return extras.get().relaxed_length; }
@@ -2079,7 +2082,9 @@ namespace tpp {
 				~Return() { for (size_t i = 0; i < selected.size(); ++i) std::swap(selected[i], pool[region_ids[i]]); }
 			} give_back;
 			const double node_gap = options.absolute_gap + options.relative_gap * std::abs(upper_bound);
-			const double tolerance = precise ? node_gap * .25
+			// A precise call on a node already solved to the requested gap asks
+			// for gap zero (a tour that visits every region with an open bound).
+			const double tolerance = precise && node.refined ? 0.0 : precise ? node_gap * .25
 				: std::max(node_gap * .25, options.oracle_relative_gap * upper_bound);
 			const double cutoff = upper_bound - node_gap;
 			const double remaining_seconds = std::max(0.0, options.max_seconds - elapsed());
@@ -2708,7 +2713,13 @@ namespace tpp {
 			result.search_visit_check_seconds += duration(visit_began);
 			if (chosen == none) {
                 queue.restart();
-				if (!node.refined && !limited()) {
+				// The tour visits every region and the bound is below the cutoff,
+				// which happens when this call lowered the incumbent by more than
+				// the requested gap. Solve the node again to its gap, and then with
+				// gap zero: its bound becomes the length of a tour that visits
+				// every region, at least the incumbent, so it is pruned.
+				if (!node.exact_solved && !limited()) {
+					node.exact_solved = node.refined;
 					if(!solve(node, true)) { queue.push(std::move(node),sequence_parent);stop_search=true;break; }
 					improve(node.path, "refinement", node_sequence);
 					queue.push(std::move(node),sequence_parent);
