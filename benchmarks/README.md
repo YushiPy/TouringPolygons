@@ -383,6 +383,47 @@ Veja o [contrato e as tolerâncias](../docs/algorithms/unordered-tpp.md#referên
 validações independentes dos caminhos. Uma execução curta de `free-order-run`
 pode terminar por tempo/chamadas; consulte `exact`, limites e `termination`.
 
+## Mapa-múndi (TSPN com países)
+
+`tpp.py world-countries` monta, a partir dos ZIPs admin-0 countries do Natural
+Earth 5.1.1 (domínio público, `naciscdn.org/naturalearth/<escala>/cultural/`),
+instâncias TSPN para `tspn-benchmark --inputs`: ciclo fechado, ordem livre, sem
+ponto fixo. Cada país é a feição-sede da sua soberania (`ADMIN == SOVEREIGNT`,
+sem as `Indeterminate`, como a Antártida), mais Palestina e Saara Ocidental;
+Taiwan é unidade própria no ponto de vista padrão do Natural Earth;
+dependências ficam fora. Cada país é **uma região com várias componentes e
+furos** ([contrato](../docs/algorithms/tspn.md#holes-and-disconnected-regions)):
+as partes de pelo menos 1000 km² (sempre a maior), as partes que ficam num furo
+de outro país (enclaves, como Madha, de Omã, nos Emirados) e todos os furos das
+partes mantidas. Países-ilha com menos de 5000 km² saem. A projeção é Equal
+Earth (EPSG:8857), e cada parte é simplificada com seus furos por Douglas–Peucker
+com topologia preservada (20 km por padrão), com a tolerância reduzida à metade
+até que os anéis sejam simples e os furos fiquem estritamente dentro e
+disjuntos. `--subsets continents`, `--subsets subregions` e `--subsets unions`
+acrescentam uma instância por continente, por sub-região (campos `CONTINENT` e
+`SUBREGION`) e pelas uniões Américas e Afro-Eurásia, cada uma com pelo menos
+dois países, nas coordenadas do mapa inteiro. O tour minimiza o
+comprimento euclidiano no plano da projeção, não o geodésico, e o mapa é
+cortado no antimeridiano.
+
+```bash
+mkdir -p benchmarks/workspace/regions/natural-earth-5.1.1
+curl -fL -o benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --subsets continents --subsets subregions --subsets unions
+python3 benchmarks/tpp.py tspn-benchmark --solver ours --inputs benchmarks/workspace/runs/world-countries/inputs/inputs.json --output benchmarks/workspace/runs/world-countries/tspn --seconds 60 --external-timeout 120 --repetitions 1 --relative-gap 1e-3 --max-calls -1 --cycle-optimization cache --cycle-optimization features --cycle-optimization root --cycle-optimization interval
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --figure benchmarks/workspace/runs/world-countries/tspn
+```
+
+A conversão grava `inputs.json`, `polygons-<escala>.csv` (um país por linha:
+partes, enclaves e furos mantidos, vértices, tolerância, reparo),
+`holes-<escala>.csv` (um furo por instância: se o solver o preenche e que
+regiões entram nele) e `manifest.json` (SHA-256 dos ZIPs e contagens por
+instância). O solver preenche um furo assim que alguma outra região fica fora
+dele (Lema do preenchimento, teste por caixas), então com três ou mais países
+nenhum furo do mapa sobrevive, nem o de Lesoto; `--oracle-ablation
+no-hole-removal` do `tspn-benchmark` os mantém, para comparação. `--figure`
+desenha cada tour de uma execução sobre todas as feições da fonte.
+
 ## Campanha sintética
 
 ```bash
