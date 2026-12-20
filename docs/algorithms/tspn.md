@@ -72,6 +72,14 @@ them with convex hulls relaxes the constraints, so the cycle optimum is a valid
 node lower bound. A relaxed tour that covers all original regions is a feasible
 global incumbent.
 
+A relaxed tour that visits every region while the node's bound stays below
+the cutoff means that this call lowered the incumbent by more than the
+requested gap. The node is solved again to its gap and, if that does not prune
+it, once more with gap zero; its bound is then the length of a tour that
+visits every region, at least the incumbent, so it is pruned. Before
+2026-12-20 the search stopped there with the node open, which kept the
+interval valid but could end a search short of the requested gap.
+
 As in the endpoint search, crossings of a partial tour and repeated visits to
 one region do not authorize pruning. The existing counterexamples and their
 reasoning still apply.
