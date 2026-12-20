@@ -426,12 +426,12 @@ def escalate(context: Context, directory: Path, configuration, instances: Sequen
 	return results
 
 
-def configuration(key: str, **changes):
+def configuration(name: str, **changes):
 	"""C (ours), A and B (Fekete, the CHR root alone) of fekete_reference."""
-	base = fekete_reference.CONFIGURATIONS[key]
-	if key == "A":
+	base = fekete_reference.CONFIGURATIONS[name]
+	if name == "A":
 		changes.setdefault("threads", len(fekete_reference.performance_cpus()) or 1)
-	if key == "B":
+	if name == "B":
 		changes.setdefault("roots", ("OrderRoot",))
 	return replace(base, **changes)
 
@@ -564,7 +564,8 @@ def step_fekete_ours(context: Context) -> dict:
 
 def step_fekete_theirs(context: Context) -> dict:
 	archive, sizes, polygons = corpus()
-	instances = corpus_selection(context, sizes)[:3] if context.smoke else list(sizes)
+	# Smoke: two small instances and the largest, which stays open for the 900 s phase.
+	instances = corpus_selection(context, sizes)[-3:] if context.smoke else list(sizes)
 	phases = [("r300", context.limit(SECONDS, 2), context.limit(REPETITIONS, 1)), ("r900", context.limit(EXTEND_SECONDS, 4), 1)]
 	directory = context.step_dir("fekete-theirs")
 	with archive_override(None):
@@ -1241,7 +1242,8 @@ def readme_section(name: str, summary: dict) -> str:
 		"revisão e numa só máquina.", "",
 		f"**Formulação.** `python3 benchmarks/tpp.py paper2-experiments --profile tspn` na {machine.get('host')} "
 		f"({machine.get('cpu_model')}), commit {revision[:7]}" + (f" (tag `{summary['tag']}`)" if summary.get("tag") else "")
-		+ f", {summary.get('workers')} processos fixados nos núcleos de desempenho; "
+		+ f", {summary.get('workers')} processos " + ("fixados nos núcleos de desempenho; " if summary.get(
+		"performance_cores") else "sem fixação de núcleos; ") +
 		f"{(environment.get('cxx_version') or ['?'])[0]}, GMP {environment.get('gmp_version', '?')}, "
 		f"Gurobi {environment.get('gurobi_version_replay', '?')} (réplica), Fekete et al. `{fekete_reference.UPSTREAM_COMMIT[:7]}` "
 		f"com Gurobi {(summary.get('fekete_build') or {}).get('gurobi', '?')}. TSPN de ciclo fechado, ordem livre, sem "
@@ -1251,14 +1253,15 @@ def readme_section(name: str, summary: dict) -> str:
 	ours = fekete.get("ours_C")
 	if ours:
 		lines.append(f"- Corpus de Fekete et al. (558): o nosso (C, 1 thread) certifica {ours['certified']} "
-			f"({ours['certified_in']}); tours válidos {ours['valid_tours']} de {ours['runs']}.")
+			"(" + ", ".join(f"{key}: {value}" for key, value in ours["certified_in"].items())
+			+ f"); tours válidos {ours['valid_tours']} de {ours['runs']}.")
 	for key in ("A", "B"):
 		data = fekete.get(f"fekete_{key}")
 		if data:
 			ratio = (data.get("over_ours_300s") or {}).get("geometric_mean")
 			lines.append(f"- Fekete {key}: resolve em todas as repetições {data['solved_every_repetition_r300']} em 300 s "
 				f"e {data['certified']} contando 900 s; tours válidos {data['valid_tours']} de {data['runs']}"
-				+ (f"; razão de tempo sobre o nosso {ratio:.1f}× (média geométrica, {data['over_ours_300s']['both_solved']} "
+				+ (f"; razão de tempo sobre o nosso {ratio:.2g}× (média geométrica, {data['over_ours_300s']['both_solved']} "
 				"instâncias)" if ratio else "") + ".")
 	holes = summary.get("fekete_holes") or {}
 	if holes:
@@ -1297,7 +1300,7 @@ def readme_section(name: str, summary: dict) -> str:
 			for variant, value in ablation.items()) + ".")
 	oracle = summary.get("oracle_gurobi") or {}
 	if oracle:
-		lines.append(f"- Oráculo contra o SOCP do Gurobi: {oracle['calls']} chamadas, razão {oracle.get('gurobi_over_ours')} "
+		lines.append(f"- Oráculo contra o SOCP do Gurobi: {oracle['calls']} chamadas, razão Gurobi/nosso {paper1.number(oracle.get('gurobi_over_ours'), 3)} "
 			f"(média geométrica); Gurobi abaixo do nosso limite provado em {oracle['gurobi_below_lower']['count']}.")
 	lines += ["", "**Exatidão.** Os nossos limites são provados (certificado estrito); os do Fekete são numéricos "
 		"(SOCP do Gurobi), e os tours dele são validados à parte. \"Certificado\" é `U <= (1 + eps) L`, não ótimo "

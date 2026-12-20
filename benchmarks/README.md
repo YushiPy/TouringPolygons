@@ -915,6 +915,34 @@ Linux. A saída fica em `workspace/experiments/paper1/<host>-<commit>/` (ou em `
 instâncias do Fekete, k ∈ {4, 8, 16, 32}) contra o Gurobi, fora da campanha; `--plan`,
 `--smoke`, `--limit N` e `--seconds S` funcionam como acima.
 
+## Artigo 2 (TSPN)
+
+Todos os experimentos do artigo 2 (B&B para o TSPN com vizinhanças poligonais) numa só
+revisão e numa só máquina, num comando que retoma de onde parou:
+
+```bash
+python3 benchmarks/tpp.py paper2-experiments --profile tspn --plan
+python3 benchmarks/tpp.py paper2-experiments --profile tspn
+python3 benchmarks/tpp.py jobs log paper2-experiments --follow
+```
+
+A lógica vive em `benchmarks/_internal/paper2_experiments.py` e reutiliza
+`fekete_reference.py` (configurações A, B e C e o validador dos tours), `paula_campaign.py`,
+`smoothed_instances.py`, `world_countries.py` e a captura e réplica do oráculo de
+`paper1_experiments.py`. Etapas, na ordem: `build`, `check`, `fekete-ours` (C, 3 × 300 s,
+900 s nas abertas e até 24 h nas que restarem), `fekete-theirs` (A sozinha e B, 3 × 300 s e
+900 s nas abertas), `fekete-holes` (as 52 instâncias com buracos do arquivo sem
+simplificação), `paula` (as 235 de Birgin e Ertel), `paula-long` (as abertas, via
+`paula-campaign`), `sao-paulo` (sozinha, 8 threads), `smoothed`, `world`, `scaling`,
+`ablation`, `oracle-gurobi` e `summary`; o docstring do módulo dá cada protocolo. O perfil
+recusa uma árvore com mudanças não commitadas (`--smoke` aceita). `--plan` imprime as
+execuções e o pior caso de cada etapa (todas no limite, conjuntos abertos como nas rodadas
+anteriores) e o tempo das rodadas anteriores, quando conhecido. A saída fica em
+`workspace/experiments/paper2/<host>-<commit>/`; o `summary` grava `summary.json`, os CSVs
+por etapa e `saved/paper2-<host>-<commit>-<data>/` (o que vai para `results-saved/`, com um
+rascunho da seção do README). As entradas da Paula e de São Paulo são locais: só agregados
+e resultados por instância entram em `results-saved/`.
+
 ## Preservação de resultados
 
 Resultados e dados brutos novos permanecem locais e ignorados. Em
