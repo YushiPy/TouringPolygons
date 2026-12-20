@@ -3472,6 +3472,34 @@ namespace tpp {
 				const double piece = std::sqrt(d.x * d.x + d.y * d.y);
 				length = std::nextafter(length + std::nextafter(piece * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up), up);
 			}
+			// A zero lower bound with a tiny positive tour: when one point lies
+			// exactly in every region, the one-point tour has length zero. The
+			// candidates are the tour's points and the region vertices nearest to
+			// its first point (a common point of the regions is often a vertex).
+			if (cycle && length > 0 && result.lower_bound <= 0) {
+				std::vector<Vector2> candidates(result.path.begin(), result.path.end());
+				const Vector2 origin = result.path.front();
+				auto add_nearest = [&](const Polygon &ring) {
+					if (ring.empty()) return;
+					Vector2 best = ring.front();
+					for (auto v : ring) if ((v - origin).length_squared() < (best - origin).length_squared()) best = v;
+					candidates.push_back(best);
+				};
+				for (size_t region = 0; region < input.size(); ++region)
+					if (shapes && (*shapes)[region].general())
+						for (const auto &component : (*shapes)[region].components) add_nearest(component);
+					else add_nearest(input[region]);
+				for (auto point : candidates) {
+					const Polygon single{point, point};
+					bool all = true;
+					for (size_t region = 0; all && region < input.size(); ++region) all = meets(single, region);
+					if (!all) continue;
+					result.path = single;
+					length = 0;
+					changed = true;
+					break;
+				}
+			}
 			result.upper_bound = length;
 			result.lower_bound = std::min(result.lower_bound, result.upper_bound);
 			const double gap = options.absolute_gap + options.relative_gap * std::abs(result.upper_bound);
