@@ -134,6 +134,10 @@ class Configuration:
 	summary: str
 	solver: str = "fekete"
 	stopping_rule: str = "strict"
+	# The gap of the run: eps 0.001 everywhere in the reference, other values for other
+	# collections (paper2_experiments.py), and our extra flags (for example --no-hole-removal).
+	eps: float = EPS
+	extra_arguments: tuple[str, ...] = ()
 
 
 CONFIGURATIONS = {
@@ -158,10 +162,13 @@ def our_arguments(configuration: Configuration) -> list[str]:
 	"""Our solver's command-line options in this configuration."""
 	parallel = [] if configuration.threads == 1 else [part.format(threads=configuration.threads) for part in OUR_PARALLEL]
 	arguments = list(OUR_ARGUMENTS)
+	eps = configuration.eps
 	if configuration.stopping_rule == "fekete":
-		arguments[arguments.index("--absolute-gap") + 1] = repr(EPS)
-		arguments[arguments.index("--relative-gap") + 1] = repr(EPS)
-	return [*arguments, *parallel]
+		arguments[arguments.index("--absolute-gap") + 1] = repr(eps)
+		arguments[arguments.index("--relative-gap") + 1] = repr(eps)
+	elif eps != EPS:
+		arguments[arguments.index("--relative-gap") + 1] = repr(eps / (1 + eps))
+	return [*arguments, *configuration.extra_arguments, *parallel]
 
 
 def fail(message: str) -> None:
@@ -629,11 +636,11 @@ def finite(value) -> bool:
 	return isinstance(value, (int, float)) and math.isfinite(value)
 
 
-def criteria(lower, upper) -> dict:
+def criteria(lower, upper, eps: float = EPS) -> dict:
 	"""Both stopping rules on the reported bounds: Fekete's and ours (UB <= (1+eps) LB)."""
 	if not (finite(lower) and finite(upper)) or lower < 0 or upper < lower:
 		return {"fekete": False, "strict": False}
-	return {"fekete": upper - lower <= EPS * upper + EPS, "strict": upper <= (1 + EPS) * lower}
+	return {"fekete": upper - lower <= eps * upper + eps, "strict": upper <= (1 + eps) * lower}
 
 
 def smoke_instances(sizes: dict[str, int]) -> list[str]:
@@ -869,8 +876,11 @@ class Runner:
 
 	def __init__(self, configuration: Configuration, seconds: int, workers: int, directory: Path,
 			sizes: dict[str, int], license_file: str | None, total: int, done: int, *,
-			polygons: dict[str, list] | None = None, binary: Path | None = None) -> None:
+			polygons: dict[str, list] | None = None, binary: Path | None = None,
+			max_memory_bytes: int | None = None) -> None:
 		self.configuration = configuration
+		# A solver process above this resident size is killed and its run recorded as killed.
+		self.max_memory_bytes = max_memory_bytes
 		self.polygons = polygons or {}
 		self.binary = binary
 		self.seconds = seconds
@@ -907,7 +917,7 @@ class Runner:
 		row: dict = {
 			"configuration": self.configuration.key, "instance": task.instance, "polygons": self.sizes[task.instance],
 			"root": task.root, "root_label": ROOT_LABELS.get(task.root, task.root), "threads": self.configuration.threads,
-			"repetition": task.repetition, "time_limit": self.seconds, "eps": EPS, "host": platform.node(),
+			"repetition": task.repetition, "time_limit": self.seconds, "eps": self.configuration.eps, "host": platform.node(),
 			"started_at": workspace.now(),
 		}
 		with tempfile.TemporaryDirectory(prefix="fekete-run-") as scratch:
@@ -924,7 +934,7 @@ class Runner:
 			else:
 				command = [str(VENV / "bin/python"), str(CHILD), "--archive", str(instance_archive()),
 					"--instance", task.instance, "--root", task.root, "--threads", str(self.configuration.threads),
-					"--time-limit", str(self.seconds), "--eps", str(EPS), "--output", str(output)]
+					"--time-limit", str(self.seconds), "--eps", str(self.configuration.eps), "--output", str(output)]
 			busy_before = busy_cpu_seconds()
 			load_before = os.getloadavg()[0]
 			began = time.monotonic()
@@ -944,8 +954,22 @@ class Runner:
 				os.sched_setaffinity(process.pid, set(self.cpus))
 			timer = threading.Timer(self.hard_limit(), self._kill, (process.pid, True))
 			timer.start()
+			memory_hits: list[int] = []
+			guard = None
+			if self.max_memory_bytes:
+				from process_guard import MemoryGuard
+
+				def over_memory(used: int, pid: int = process.pid) -> None:
+					memory_hits.append(used)
+					with self.lock:
+						if pid in self.running:
+							self.running[pid] = True  # a final outcome, like the timer's kill
+
+				guard = MemoryGuard(process.pid, self.max_memory_bytes, signal.SIGKILL, over_memory)
 			_, status, usage = os.wait4(process.pid, 0)
 			timer.cancel()
+			if guard is not None:
+				guard.close()
 			process.returncode = os.waitstatus_to_exitcode(status)
 			wall = time.monotonic() - began
 			with self.lock:
@@ -976,7 +1000,11 @@ class Runner:
 				result = {}
 			if ours and result and process.returncode == 0:
 				result = {"ok": True, "solve_time": result.get("seconds"), "result": result}
-			if killed_by_timer:
+			if killed_by_timer and memory_hits:
+				row["status"] = "killed"
+				row["error"] = f"killed at {memory_hits[0] / 2**30:.1f} GiB of memory (limit {self.max_memory_bytes / 2**30:.1f} GiB)"
+				row["memory_guard_bytes"] = memory_hits[0]
+			elif killed_by_timer:
 				row["status"] = "killed"
 				row["error"] = f"killed after {self.hard_limit():.0f} s without finishing"
 			elif result.get("ok"):
@@ -1006,7 +1034,7 @@ class Runner:
 			lower, upper = solution.get("lower_bound"), solution.get("upper_bound")
 			path = trajectory_points(solution.get("trajectory"))
 		row["lower_bound"], row["upper_bound"] = lower, upper
-		row["criteria"] = criteria(lower, upper)
+		row["criteria"] = criteria(lower, upper, self.configuration.eps)
 		# The selected rule drives both the native tolerances and the reported verdict.
 		row["solved"] = (row["criteria"][self.configuration.stopping_rule] if self.configuration.solver == "ours"
 			else bool((row.get("solution") or {}).get("is_optimal")))

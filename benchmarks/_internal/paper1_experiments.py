@@ -1186,6 +1186,18 @@ def saved_paths_scaling(table: list[dict], directory: Path) -> None:
 	write_csv(directory / "paths-scaling-per-instance.csv", fields, rows)
 
 
+def summarize_replay(rows: list[dict]) -> dict:
+	"""Captured oracle calls replayed against Gurobi's SOCP (replay-cycle, replay-path;
+	paper2-experiments step oracle-gurobi): medians, the ratio and how ours closed."""
+	return {"calls": len(rows), "ours_median_s": median(r["ours"]["seconds"] for r in rows),
+		"gurobi_median_s": median(r["gurobi"]["total"] for r in rows),
+		"gurobi_build_median_s": gurobi_part(rows, "build"), "gurobi_optimize_median_s": gurobi_part(rows, "optimize"),
+		"gurobi_over_ours": geometric_mean(r["gurobi"]["total"] / r["ours"]["seconds"] for r in rows if r["ours"]["seconds"]),
+		"closed_by": count_by(r["ours"].get("closed_by") or ("interval" if r["ours"].get("interval_closed")
+			else "polish" if r["ours"].get("polish_closed") else "exact") for r in rows),
+		"gurobi_below_lower": below_lower(rows, "ours")}
+
+
 def summarize(context: Context) -> dict:
 	out = context.out
 	summary: dict = {"output": str(out), "machine": workspace.machine_state(), "git": workspace.git_state(),
@@ -1218,13 +1230,7 @@ def summarize(context: Context) -> dict:
 	for step, key in (("replay-path", "replay_path"), ("replay-cycle", "replay_cycle")):
 		rows = jsonl(sorted((out / step).glob("*.jsonl")))
 		if rows:
-			summary[key] = {"calls": len(rows), "ours_median_s": median(r["ours"]["seconds"] for r in rows),
-				"gurobi_median_s": median(r["gurobi"]["total"] for r in rows),
-				"gurobi_build_median_s": gurobi_part(rows, "build"), "gurobi_optimize_median_s": gurobi_part(rows, "optimize"),
-				"gurobi_over_ours": geometric_mean(r["gurobi"]["total"] / r["ours"]["seconds"] for r in rows if r["ours"]["seconds"]),
-				"closed_by": count_by(r["ours"].get("closed_by") or ("interval" if r["ours"].get("interval_closed")
-					else "polish" if r["ours"].get("polish_closed") else "exact") for r in rows),
-				"gurobi_below_lower": below_lower(rows, "ours")}
+			summary[key] = summarize_replay(rows)
 	rows = [row for row in (read_result(path) for path in (out / "bnb-cycle" / "results").glob("*.json")) if row]
 	if rows:
 		total = sum(r.get("convex_calls", r.get("calls", 0)) for r in rows)
