@@ -399,16 +399,17 @@ partes mantidas. Países-ilha com menos de 5000 km² saem. A projeção é Equal
 Earth (EPSG:8857), e cada parte é simplificada com seus furos por Douglas–Peucker
 com topologia preservada (20 km por padrão), com a tolerância reduzida à metade
 até que os anéis sejam simples e os furos fiquem estritamente dentro e
-disjuntos. `--subsets continents` e `--subsets subregions` acrescentam uma
-instância por continente e por sub-região (campos `CONTINENT` e `SUBREGION`)
-com pelo menos dois países, nas coordenadas do mapa inteiro. O tour minimiza o
+disjuntos. `--subsets continents`, `--subsets subregions` e `--subsets unions`
+acrescentam uma instância por continente, por sub-região (campos `CONTINENT` e
+`SUBREGION`) e pelas uniões Américas e Afro-Eurásia, cada uma com pelo menos
+dois países, nas coordenadas do mapa inteiro. O tour minimiza o
 comprimento euclidiano no plano da projeção, não o geodésico, e o mapa é
 cortado no antimeridiano.
 
 ```bash
 mkdir -p benchmarks/workspace/regions/natural-earth-5.1.1
 curl -fL -o benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip
-python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --subsets continents --subsets subregions
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --subsets continents --subsets subregions --subsets unions
 python3 benchmarks/tpp.py tspn-benchmark --solver ours --inputs benchmarks/workspace/runs/world-countries/inputs/inputs.json --output benchmarks/workspace/runs/world-countries/tspn --seconds 60 --external-timeout 120 --repetitions 1 --relative-gap 1e-3 --max-calls -1 --cycle-optimization cache --cycle-optimization features --cycle-optimization root --cycle-optimization interval
 python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --figure benchmarks/workspace/runs/world-countries/tspn
 ```

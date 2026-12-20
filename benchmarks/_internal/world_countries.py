@@ -4,8 +4,9 @@ Reads one or more ``ne_<scale>_admin_0_countries.zip`` archives (Natural
 Earth 5.1.1, public domain) and writes a ``tspn-benchmark --inputs`` file with
 closed-tour instances: the whole map of each scale and, on request, its
 continents and subregions (Natural Earth's ``CONTINENT`` and ``SUBREGION``
-fields). Each country is one region: the union of its kept parts (exterior
-rings), each with its holes, in the general form of
+fields) and the unions Americas and Afro-Eurasia. Each country is one region:
+the union of its kept parts (exterior rings), each with its holes, in the
+general form of
 ``benchmarks/_internal/regions.py`` (``docs/algorithms/tspn.md``, "Holes and
 disconnected regions"). It also writes ``polygons-<scale>.csv`` (one row per
 country), ``holes-<scale>.csv`` (one row per hole and instance) and
@@ -65,6 +66,8 @@ Point = tuple[float, float]
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_URL = "https://naciscdn.org/naturalearth/{scale}/cultural/ne_{scale}_admin_0_countries.zip"
 ADDED = {"PSX", "SAH"}  # Palestine and Western Sahara, not home features in NE
+# Unions of Natural Earth continents for --subsets unions.
+UNIONS = {"Americas": ("North America", "South America"), "Afro-Eurasia": ("Africa", "Asia", "Europe")}
 
 # WGS 84 and the Equal Earth coefficients (Šavrič, Patterson and Jenny, 2018).
 WGS84_A = 6_378_137.0
@@ -371,10 +374,18 @@ def translate(region, dx: float, dy: float):
 
 
 def subsets_of(entries: Sequence[dict], kinds: Sequence[str]) -> list[tuple[str, str, list[int]]]:
-	"""(field, label, region indices) of every continent or subregion with at least two
-	countries; a subregion with the countries of a continent (South America) is not repeated."""
+	"""(field, label, region indices) of every continent, subregion or union of continents
+	(UNIONS) with at least two countries; a set of countries already listed (South America
+	as a continent and as a subregion) is not repeated."""
 	result, seen = [], set()
 	for kind in kinds:
+		if kind == "unions":
+			for label, continents in UNIONS.items():
+				members = [i for i, entry in enumerate(entries) if entry["continent"] in continents]
+				if len(members) >= 2 and tuple(members) not in seen:
+					seen.add(tuple(members))
+					result.append(("union", label, members))
+			continue
 		field = "continent" if kind == "continents" else "subregion"
 		for label in sorted({str(entry[field]) for entry in entries}):
 			members = [i for i, entry in enumerate(entries) if entry[field] == label]
@@ -465,8 +476,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 		help="keep the parts (exterior rings) of a country of at least this area, its largest, and its enclaves (default 1000)")
 	parser.add_argument("--min-island-km2", type=float, default=5000.0,
 		help="leave out island countries whose kept area is below this (default 5000)")
-	parser.add_argument("--subsets", action="append", choices=("continents", "subregions"), default=[],
-		help="also write one instance per continent or subregion with at least two countries (repeatable)")
+	parser.add_argument("--subsets", action="append", choices=("continents", "subregions", "unions"), default=[],
+		help="also write one instance per continent, subregion or union of continents (the Americas, "
+		"Afro-Eurasia) with at least two countries (repeatable)")
 	parser.add_argument("--figure", type=Path, metavar="RUN",
 		help="draw the tours of a tspn-benchmark run directory over the map (no conversion)")
 	args = parser.parse_args(argv)
