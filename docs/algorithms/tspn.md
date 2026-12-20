@@ -217,7 +217,11 @@ and its oracle calls are those of the plain mode.
   length gets a relative `4 eps` and every addition one step up. A segment between
   equal points adds nothing, so a zero optimum (two touching regions) stays
   exactly zero; before 2026-12-20 it became `6e-323` and an instance with
-  `absolute_gap = 0` ended uncertified.
+  `absolute_gap = 0` ended uncertified. When the lower bound is zero and the tour is
+  positive (points that differ in the last bits), each point of the tour and
+  each region vertex nearest to its first point is tested exactly against
+  every region; one inside all of them becomes a one-point tour of length
+  zero (instance `8i1000a` of Birgin and Ertel, 2026-12-20).
 
 The status `exact` is decided again with these bounds. The plain mode keeps
 the tolerance semantics of Fekete et al.'s solver, whose tours may miss a
