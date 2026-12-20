@@ -109,9 +109,12 @@ The B&B needs three things from a region, and nothing else changes:
    into the interior (all tests exact orientation signs). A maximal set of
    noncrossing diagonals triangulates a polygonal domain with holes; the faces
    are then checked to be positive triangles whose areas add up to the
-   region's. Adjacent faces are merged while their union stays convex
-   (Hertel and Mehlhorn), so there are at most four times the minimum number
-   of convex pieces. Every piece vertex is an input vertex, so the pieces are
+   region's. Adjacent faces are merged while their union stays convex, as
+   Hertel and Mehlhorn (Information and Control 64, 1985, Theorem 6) do for
+   simple polygons. Their lemma is local to a reflex vertex, so at most two
+   diagonals remain at each one, and a component with r reflex vertices and
+   h holes gets at most 2r - h + 1 pieces. Their bound of four times the
+   minimum is proved only for simple polygons and is not claimed here. Every piece vertex is an input vertex, so the pieces are
    exactly subsets of the region and their union is exactly the region. A visit
    to the region is a visit to some piece of some component, which is the
    coverage argument of the plain case. The piece count is bounded by the
