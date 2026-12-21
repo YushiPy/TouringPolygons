@@ -315,9 +315,16 @@ Two definitions are needed to read these files:
 
 ## License
 
-Copyright (c) 2025–2026 Gabriel Freire Ushijima. Licensed under the
-[PolyForm Strict License 1.0.0](LICENSE.md): the code may be used for
-noncommercial purposes, including research, study and the reproduction of the
-published results, but not distributed or modified. Third-party code and data
-keep their own terms; see [`docs/third-party.md`](docs/third-party.md).
+Copyright (c) 2025–2026 Gabriel Freire Ushijima.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License in [`LICENSE`](LICENSE)
+for more details.
+
+Third-party code and data keep their own terms; see
+[`docs/third-party.md`](docs/third-party.md).
 
