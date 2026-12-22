@@ -94,6 +94,7 @@ class Campaign:
 	def __init__(self, args: argparse.Namespace):
 		self.args = args
 		self.eps = Fraction(args.eps)
+		self.ratio = str(1 + Decimal(args.eps))
 		self.directory = workspace.experiments_dir() / args.name
 		for name in ("instances", "solves", "proofs"):
 			(self.directory / name).mkdir(parents=True, exist_ok=True)
@@ -143,34 +144,46 @@ class Campaign:
 		row["lower"] = lower
 		proof = self.directory / "proofs" / f"{name}.proof.gz"
 		tour = f"{lower!r} {upper!r} {len(path)} " + " ".join(f"{x!r} {y!r}" for x, y in path)
+		command = [str(self.prover), "--bits", str(self.args.bits), "--lookahead", str(self.args.lookahead),
+			"--max-seconds", str(self.args.prove_seconds), "--max-mib", str(self.args.max_mib),
+			*(["--no-hole-removal"] if self.args.keep_holes else [])]
+		# Without --stream the proof is compressed to a file; with it, the
+		# compiled verifier reads it as it is written and nothing is kept.
+		check = [str(self.verifier), str(plain), "--max-ratio", self.ratio] if self.args.stream else ["gzip", "-6"]
 		began = time.monotonic()
-		with proof.open("wb") as target:
-			prover = subprocess.Popen([str(self.prover), "--bits", str(self.args.bits), "--lookahead", str(self.args.lookahead),
-				"--max-seconds", str(self.args.prove_seconds), "--max-mib", str(self.args.max_mib)],
-				stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-			gzip = subprocess.Popen(["gzip", "-6"], stdin=prover.stdout, stdout=target)
+		with proof.with_suffix(".tmp").open("wb") as target:
+			prover = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+			reader = subprocess.Popen(check, stdin=prover.stdout, stdout=target)
 			prover.stdout.close()
 			prover.stdin.write((plain.read_text() + tour).encode())
 			prover.stdin.close()
 			errors = prover.stderr.read().decode().strip()
 			prover.wait()
-			gzip.wait()
+			reader.wait()
+		output = Path(target.name)
 		row["prove_seconds"] = time.monotonic() - began
 		try:
 			row["prover"] = json.loads(errors.splitlines()[-1])
 		except (json.JSONDecodeError, IndexError):
 			row["prover"] = {"outcome": errors[-300:]}
+		if self.args.stream:
+			row.update(streamed=True, cpp=output.read_text().strip().splitlines())
+			output.unlink()
+			if prover.returncode == 0:
+				return {**row, "status": "verified" if reader.returncode == 0 else "rejected"}
 		if prover.returncode:
-			proof.unlink()
+			output.unlink(missing_ok=True)
+			if self.args.stream and prover.returncode < 0:  # the verifier stopped reading
+				return {**row, "status": "rejected"}
 			return {**row, "status": "limit" if prover.returncode == 3 else "no proof"}
+		output.replace(proof)
 		row["proof_bytes"] = proof.stat().st_size
 		return {**row, **self.verify(instance, plain, proof, row["prover"]["leaves"])}
 
 	def verify(self, instance: Path, plain: Path, proof: Path, leaves: int) -> dict:
-		ratio = str(1 + Decimal(self.args.eps))
 		began = time.monotonic()
 		unzip = subprocess.Popen(["gzip", "-dc", str(proof)], stdout=subprocess.PIPE)
-		compiled = subprocess.run([str(self.verifier), str(plain), "--max-ratio", ratio], stdin=unzip.stdout,
+		compiled = subprocess.run([str(self.verifier), str(plain), "--max-ratio", self.ratio], stdin=unzip.stdout,
 			capture_output=True, text=True, check=False)
 		unzip.stdout.close()
 		unzip.wait()
@@ -178,7 +191,7 @@ class Campaign:
 		accepted = [compiled.returncode == 0]
 		if leaves <= self.args.python_leaves:
 			began = time.monotonic()
-			run = subprocess.run([sys.executable, "-I", str(VERIFIER / "tspn_verify.py"), str(instance), str(proof), "--max-ratio", ratio],
+			run = subprocess.run([sys.executable, "-I", str(VERIFIER / "tspn_verify.py"), str(instance), str(proof), "--max-ratio", self.ratio],
 				capture_output=True, text=True, check=False)
 			outcome |= {"python": run.stdout.strip().splitlines() or [run.stderr[-300:]], "python_seconds": time.monotonic() - began}
 			accepted.append(run.returncode == 0)
@@ -214,8 +227,8 @@ def summarize(directory: Path) -> None:
 		counts[row["status"]] = counts.get(row["status"], 0) + 1
 	print(", ".join(f"{status}: {count}" for status, count in sorted(counts.items())))
 	done = [row for row in rows.values() if row["status"] == "verified"]
-	for label, value in (("leaves", lambda r: r["prover"]["leaves"]), ("compressed bytes", lambda r: r["proof_bytes"]),
-			("prove seconds", lambda r: r["prove_seconds"]), ("C++ seconds", lambda r: r["cpp_seconds"]),
+	for label, value in (("leaves", lambda r: r["prover"]["leaves"]), ("compressed bytes", lambda r: r.get("proof_bytes")),
+			("prove seconds", lambda r: r["prove_seconds"]), ("C++ seconds", lambda r: r.get("cpp_seconds")),
 			("Python seconds", lambda r: r.get("python_seconds"))):
 		values = sorted(v for v in map(value, done) if v is not None)
 		if values:
@@ -232,11 +245,13 @@ def main(argv: Sequence[str] | None = None) -> int:
 	parser.add_argument("--claim", choices=("criterion", "solver"), default="criterion",
 		help="L is the smallest that meets the criterion, or the solver's own bound less a relative 1e-6")
 	parser.add_argument("--bits", type=int, default=20, help="bits of each dual coordinate (more for small eps)")
-	parser.add_argument("--lookahead", type=int, default=1, help="missed regions compared at each insertion")
+	parser.add_argument("--lookahead", type=int, default=3, help="farthest missed regions compared at each insertion")
 	parser.add_argument("--solve-seconds", type=float, default=300)
 	parser.add_argument("--prove-seconds", type=float, default=60)
 	parser.add_argument("--max-mib", type=float, default=4096, help="largest uncompressed proof")
 	parser.add_argument("--python-leaves", type=float, default=3e6, help="largest proof given to the Python verifier")
+	parser.add_argument("--keep-holes", action="store_true", help="prove with every hole, including those no tour needs")
+	parser.add_argument("--stream", action="store_true", help="check each proof while it is written, without keeping it (C++ only)")
 	parser.add_argument("--workers", type=int, default=1)
 	parser.add_argument("--solver-option", action="append", default=[], help="extra tpp-unordered argument (repeatable)")
 	parser.add_argument("--summary", action="store_true", help="only summarize the results so far")

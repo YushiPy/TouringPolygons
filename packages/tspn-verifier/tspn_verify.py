@@ -130,13 +130,22 @@ def edges(ring):
     return list(zip(ring, ring[1:] + ring[:1]))
 
 
+def overlap(a, b, c, d):
+    """Whether the segments ab and cd share a segment of positive length."""
+    return (turn(a, b, c) == 0 == turn(a, b, d)
+            and max(min(a, b), min(c, d)) < min(max(a, b), max(c, d)))  # lexicographic order along the line
+
+
 def inside(p, ring):
-    """Whether p, not on the boundary, is inside the simple polygon."""
-    odd = False
+    """Whether the closed curve winds around p, a point off it (for a simple
+    polygon: whether p is inside)."""
+    winding = 0
     for a, b in edges(ring):
-        if (a[1] > p[1]) != (b[1] > p[1]):
-            odd ^= (turn(a, b, p) > 0) == (b[1] > a[1])
-    return odd
+        if a[1] <= p[1] < b[1]:
+            winding += turn(a, b, p) > 0
+        elif b[1] <= p[1] < a[1]:
+            winding -= turn(a, b, p) < 0
+    return winding != 0
 
 
 def doubled_area(ring):
@@ -144,30 +153,33 @@ def doubled_area(ring):
 
 
 def check_component(rings, name):
-    """The instance itself must be valid: simple rings, holes strictly inside
-    the outer ring and pairwise disjoint."""
-    if len(rings[0]) < 3:
-        require(len(rings) == 1 and rings[0] and len(set(rings[0])) == len(rings[0]), f'{name}: bad point or segment')
-        return
-    boundary = []
-    for r, ring in enumerate(rings):
-        require(len(ring) >= 3 and len(set(ring)) == len(ring), f'{name}: ring {r} is not simple')
-        boundary += [(min(a[0], b[0]), max(a[0], b[0]), r, i, a, b) for i, (a, b) in enumerate(edges(ring))]
-    boundary.sort(key=lambda e: e[0])
+    """Check that the instance is valid, and return whether the component is
+    simple. Holes must be simple, strictly inside a simple outer ring and
+    pairwise disjoint. An outer ring without holes may cross or touch itself
+    (published data have crossings within rounding errors): it then stands for
+    the closure of the points around which it winds. Its edges may not overlap,
+    so that every edge has such points on one side."""
+    outer = rings[0]
+    if len(outer) < 3:
+        require(len(rings) == 1 and outer and len(set(outer)) == len(outer), f'{name}: bad point or segment')
+        return True
+    simple = all(len(ring) >= 3 and len(set(ring)) == len(ring) for ring in rings)
+    boundary = sorted(((min(a[0], b[0]), max(a[0], b[0]), r, a, b)
+                       for r, ring in enumerate(rings) for a, b in edges(ring)), key=lambda e: e[0])
     active = []
-    for left, right, r, i, a, b in boundary:
+    for left, right, r, a, b in boundary:
+        require(a != b, f'{name}: repeated vertex')
         active = [e for e in active if e[1] >= left]
-        for _, _, s, j, c, d in active:
-            if r == s and (a == d or b == c):  # consecutive edges meet only at their common vertex
-                apex, p, q = (a, b, c) if a == d else (b, a, d)
-                bad = on_segment(p, apex, q) or on_segment(q, apex, p)
-            else:
-                bad = segments_meet(a, b, c, d)
-            require(not bad, f'{name}: its rings are not simple and disjoint')
-        active.append((left, right, r, i, a, b))
+        for _, _, s, c, d in active:
+            require(not overlap(a, b, c, d), f'{name}: overlapping edges')
+            consecutive = r == s and (a == d or b == c)
+            simple = simple and (consecutive or not segments_meet(a, b, c, d))
+        active.append((left, right, r, a, b))
+    require(simple or len(rings) == 1, f'{name}: its rings are not simple and disjoint')
     for hole in rings[1:]:
-        require(inside(hole[0], rings[0]), f'{name}: a hole is outside')
+        require(inside(hole[0], outer), f'{name}: a hole is outside')
         require(not any(inside(hole[0], other) for other in rings[1:] if other is not hole), f'{name}: nested holes')
+    return simple
 
 
 def tour_meets(tour, component):
@@ -207,6 +219,7 @@ class Verifier:
     def __init__(self, regions, lines):
         self.lines = iter(lines)
         self.leaves = self.nodes = 0
+        self.not_simple = []
         require(self.read(2) == ['tspn-proof', '1'], 'unknown proof format')
         word, lower, upper = self.read(3)
         require(word == 'claim', 'expected claim')
@@ -234,7 +247,8 @@ class Verifier:
         for r, region in enumerate(self.regions):
             require(region, f'region {r} is empty')
             for c, component in enumerate(region):
-                check_component(component, f'region {r}, component {c}')
+                if not check_component(component, f'region {r}, component {c}'):
+                    self.not_simple.append(r)
         self.check_tour()
         self.check_tree()
         require(next(self.lines, None) is None, 'text after the end of the proof')
@@ -292,8 +306,9 @@ class Verifier:
         vertex indices, cover the component. The directed edges of the pieces
         must add up to the boundary of the component (outer ring
         counterclockwise, holes clockwise), opposite edges cancelling. Then the
-        winding numbers of the pieces around any point of the component off all
-        edges add up to one, so some piece winds around it. A hole in `filled`
+        winding numbers of the pieces around any point off all edges add up to
+        that of the boundary, which is not zero in the component, so some piece
+        winds around the point. A hole in `filled`
         is left out of the boundary: the pieces cover more."""
         require(len(component[0]) >= 3, f'{name}: needs no cover')
         chain = Counter()
@@ -420,6 +435,8 @@ def main():
             print(f'REJECTED: {reason}')
             return 1
     print(f'VERIFIED: {v.lower!r} <= OPT <= {v.upper!r} ({len(regions)} regions, {v.nodes} nodes, {v.leaves} leaves)')
+    if v.not_simple:
+        print('regions that are not simple polygons, read by the winding rule:', *v.not_simple)
     if v.smallest is not None:
         print(f'smallest leaf bound: {v.smallest} / {v.unit}')
     return 0

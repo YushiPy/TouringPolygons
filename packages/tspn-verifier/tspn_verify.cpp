@@ -17,6 +17,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -97,13 +98,17 @@ static bool segments_meet(const Point &a, const Point &b, const Point &c, const 
 		|| on_segment(a, c, d) || on_segment(b, c, d) || on_segment(c, a, b) || on_segment(d, a, b);
 }
 static const Point &after(const Ring &ring, size_t i) { return ring[(i + 1) % ring.size()]; }
+static bool overlap(const Point &a, const Point &b, const Point &c, const Point &d) {
+	return turn(a, b, c) == 0 && turn(a, b, d) == 0 && std::max(std::min(a, b), std::min(c, d)) < std::min(std::max(a, b), std::max(c, d));
+}
 static bool inside(const Point &p, const Ring &ring) {
-	bool odd = false;
+	long winding = 0;
 	for (size_t i = 0; i < ring.size(); ++i) {
 		const Point &a = ring[i], &b = after(ring, i);
-		if ((a.y > p.y) != (b.y > p.y)) odd ^= (turn(a, b, p) > 0) == (b.y > a.y);
+		if (a.y <= p.y && p.y < b.y) winding += turn(a, b, p) > 0;
+		else if (b.y <= p.y && p.y < a.y) winding -= turn(a, b, p) < 0;
 	}
-	return odd;
+	return winding != 0;
 }
 static Integer doubled_area(const Ring &ring) {
 	Integer sum = 0;
@@ -112,16 +117,19 @@ static Integer doubled_area(const Ring &ring) {
 }
 static bool distinct(const Ring &ring) { return std::set<Point>(ring.begin(), ring.end()).size() == ring.size(); }
 
-static void check_component(const Component &rings, const std::string &name) {
+// Whether the component is simple; an invalid one is rejected.
+static bool check_component(const Component &rings, const std::string &name) {
 	require(!rings.empty(), name + ": no rings");
-	if (rings[0].size() < 3) {
-		require(rings.size() == 1 && !rings[0].empty() && distinct(rings[0]), name + ": bad point or segment");
-		return;
+	const Ring &outer = rings[0];
+	if (outer.size() < 3) {
+		require(rings.size() == 1 && !outer.empty() && distinct(outer), name + ": bad point or segment");
+		return true;
 	}
 	struct Edge { size_t ring; const Point *a, *b; const Integer *left, *right; };
 	std::vector<Edge> boundary, active;
+	bool simple = true;
 	for (size_t r = 0; r < rings.size(); ++r) {
-		require(rings[r].size() >= 3 && distinct(rings[r]), name + ": a ring is not simple");
+		simple = simple && rings[r].size() >= 3 && distinct(rings[r]);
 		for (size_t i = 0; i < rings[r].size(); ++i) {
 			const Point *a = &rings[r][i], *b = &after(rings[r], i);
 			boundary.push_back({r, a, b, a->x < b->x ? &a->x : &b->x, a->x < b->x ? &b->x : &a->x});
@@ -129,22 +137,21 @@ static void check_component(const Component &rings, const std::string &name) {
 	}
 	std::sort(boundary.begin(), boundary.end(), [](const Edge &e, const Edge &f) { return *e.left < *f.left; });
 	for (const auto &e : boundary) {
+		require(!(*e.a == *e.b), name + ": repeated vertex");
 		active.erase(std::remove_if(active.begin(), active.end(), [&](const Edge &f) { return *f.right < *e.left; }), active.end());
 		for (const auto &f : active) {
-			bool bad;
-			if (e.ring == f.ring && (*e.a == *f.b || *e.b == *f.a)) {
-				const bool first = *e.a == *f.b;
-				const Point &apex = first ? *e.a : *e.b, &p = first ? *e.b : *e.a, &q = first ? *f.a : *f.b;
-				bad = on_segment(p, apex, q) || on_segment(q, apex, p);
-			} else bad = segments_meet(*e.a, *e.b, *f.a, *f.b);
-			require(!bad, name + ": its rings are not simple and disjoint");
+			require(!overlap(*e.a, *e.b, *f.a, *f.b), name + ": overlapping edges");
+			const bool consecutive = e.ring == f.ring && (*e.a == *f.b || *e.b == *f.a);
+			simple = simple && (consecutive || !segments_meet(*e.a, *e.b, *f.a, *f.b));
 		}
 		active.push_back(e);
 	}
+	require(simple || rings.size() == 1, name + ": its rings are not simple and disjoint");
 	for (size_t h = 1; h < rings.size(); ++h) {
-		require(inside(rings[h][0], rings[0]), name + ": a hole is outside");
+		require(inside(rings[h][0], outer), name + ": a hole is outside");
 		for (size_t o = 1; o < rings.size(); ++o) require(o == h || !inside(rings[h][0], rings[o]), name + ": nested holes");
 	}
+	return simple;
 }
 static bool tour_meets(const Ring &tour, const Component &component) {
 	const Ring &outer = component[0];
@@ -180,9 +187,26 @@ struct Lines {
 	std::string line;
 	std::vector<std::string> words; // reused for every line
 	size_t count = 0;
+	std::vector<char> buffer = std::vector<char>(1 << 16);
+	size_t at = 0, filled = 0;
+	// One line of the standard input (std::getline is several times slower).
+	bool get_line() {
+		line.clear();
+		for (bool any = false;; any = true) {
+			if (at == filled) {
+				at = 0;
+				filled = std::fread(buffer.data(), 1, buffer.size(), stdin);
+				if (filled == 0) return any;
+			}
+			const char *begin = buffer.data() + at, *stop = buffer.data() + filled, *found = std::find(begin, stop, '\n');
+			line.append(begin, found);
+			at = size_t(found - buffer.data()) + (found != stop);
+			if (found != stop) return true;
+		}
+	}
 	bool next() {
 		count = 0;
-		if (!std::getline(std::cin, line)) return false;
+		if (!get_line()) return false;
 		for (size_t i = 0; i < line.size();) {
 			while (i < line.size() && std::isspace((unsigned char)line[i])) ++i;
 			size_t j = i;
@@ -333,6 +357,7 @@ struct Verifier {
 	std::map<size_t, std::vector<Ring>> pieces;
 	Statistics statistics;
 	Integer unit;
+	std::vector<size_t> not_simple;
 
 	Point scaled(Real v) const {
 		Rational x = exact(v.x) * Rational(Integer(1) << places), y = exact(v.y) * Rational(Integer(1) << places);
@@ -364,7 +389,7 @@ struct Verifier {
 		require(!regions.empty(), "no regions");
 		for (size_t r = 0; r < regions.size(); ++r) {
 			require(!regions[r].empty(), "region " + std::to_string(r) + " is empty");
-			for (size_t c = 0; c < regions[r].size(); ++c) check_component(regions[r][c], name(r, c));
+			for (size_t c = 0; c < regions[r].size(); ++c) if (!check_component(regions[r][c], name(r, c))) not_simple.push_back(r);
 		}
 		check_tour();
 		check_tree();
@@ -497,7 +522,6 @@ int main(int argc, char **argv) {
 		std::cerr << "usage: tspn_verify INSTANCE.txt [--max-ratio R] < proof\n";
 		return 2;
 	}
-	std::ios::sync_with_stdio(false);
 	Verifier v;
 	try {
 		const auto instance = read_instance(argv[1]);
@@ -510,5 +534,10 @@ int main(int argc, char **argv) {
 	std::cout.precision(17);
 	std::cout << "VERIFIED: " << v.lower << " <= OPT <= " << v.upper << " (" << v.regions.size() << " regions, "
 		<< v.statistics.nodes << " nodes, " << v.statistics.leaves << " leaves)\n";
+	if (!v.not_simple.empty()) {
+		std::cout << "regions that are not simple polygons, read by the winding rule:";
+		for (size_t r : v.not_simple) std::cout << ' ' << r;
+		std::cout << '\n';
+	}
 	if (v.statistics.leaves) std::cout << "smallest leaf bound: " << v.statistics.smallest << " / " << v.unit << '\n';
 }
