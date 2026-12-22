@@ -899,6 +899,12 @@ Open, in order of expected value:
    repetitions) and run the full 558-case path corpus once with this binary
    (the identity checks covered 40 cases).
 
+**2026-12-22.** Vector multipliers on entry/exit points cannot beat the TSP
+on hull distances (proof), and a generalized-TSP LP over boundary cells gives a
+certified global bound of 93.69% of the best tour on 99d493 (B&B: 85.37%), but
+is weaker than the B&B on the other five open instances; see
+[`tspn-cell-bound.md`](tspn-cell-bound.md).
+
 ## Use and validation
 
 ```cpp
