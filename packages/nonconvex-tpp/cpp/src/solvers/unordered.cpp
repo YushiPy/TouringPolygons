@@ -3785,9 +3785,11 @@ namespace tpp {
 						for (const auto &component : (*shapes)[region].components) add_nearest(component);
 					else add_nearest(input[region]);
 				// Regions that share an area: a point inside it (the vertices above
-				// can all miss by rounding).
-				if (length <= 1e-9 * divisor)
-					if (const auto inner = common_interior_point(input, shapes, origin, 4 * length)) candidates.push_back(*inner);
+				// can all miss by rounding), near the tour or, if they only touch
+				// there, anywhere.
+				if (length <= std::max(1e-9 * divisor, floored_tolerance))
+					for (const double radius : {4 * length, up})
+						if (const auto inner = common_interior_point(input, shapes, origin, radius)) { candidates.push_back(*inner); break; }
 				for (auto point : candidates) {
 					const Polygon single{point, point};
 					bool all = true;
