@@ -230,10 +230,10 @@ namespace tpp {
 	// (in hand, in a copy, half donated): it calls fail(), and from then on no
 	// checkpoint of this run is written, so the last good file stays.
 	struct UnorderedSubtreeWork {
-		explicit UnorderedSubtreeWork(size_t count)
+		UnorderedSubtreeWork(size_t count, size_t regions)
 			: active(count), local_bound(count), nodes(count), acked(count, 0), exited(count, 0),
 			  snapshots(count), snapshot_settled(count, std::numeric_limits<double>::infinity()), leftovers(count),
-			  settled(count, std::numeric_limits<double>::infinity()) {
+			  settled(count, std::numeric_limits<double>::infinity()), piece_hashes(regions) {
 			for (auto &bound : local_bound) bound.store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
 		}
 		std::mutex mutex;
@@ -260,6 +260,9 @@ namespace tpp {
 		std::vector<double> snapshot_settled;
 		std::vector<std::deque<Node>> leftovers;
 		std::vector<double> settled;
+		// pieces_hash of each region decomposed so far, written before any node
+		// that names one of its pieces reaches the pool or a copy.
+		std::vector<std::atomic<uint64_t>> piece_hashes;
 		void refresh() {
 			pool_min.store(pool.empty() ? std::numeric_limits<double>::infinity() : pool.front().bound, std::memory_order_relaxed);
 			pool_size.store(pool.size(), std::memory_order_relaxed);
@@ -555,23 +558,43 @@ namespace {
         }
     };
 
-    // Identifies the normalized instance a checkpoint was written for.
-    uint64_t instance_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Polygon> &input,bool cycle,
-            const std::vector<RegionShape> *shapes=nullptr) {
-        uint64_t hash=1469598103934665603ULL;
-        auto mix=[&](uint64_t value){for(int i=0;i<8;++i){hash^=(value>>(8*i))&0xff;hash*=1099511628211ULL;}};
-        auto real=[&](double value){mix(std::bit_cast<uint64_t>(value));};
-        mix(cycle);real(start.x);real(start.y);real(target.x);real(target.y);mix(input.size());
-        for(const auto &polygon:input){mix(polygon.size());for(auto v:polygon){real(v.x);real(v.y);}}
-        if(shapes)for(const auto &shape:*shapes) {
-            mix(shape.components.size());
-            for(size_t i=0;i<shape.components.size();++i) {
-                mix(shape.components[i].size());for(auto v:shape.components[i]){real(v.x);real(v.y);}
-                mix(shape.holes[i].size());
-                for(const auto &hole:shape.holes[i]){mix(hole.size());for(auto v:hole){real(v.x);real(v.y);}}
+    // FNV-1a.
+    struct Hash {
+        uint64_t value=1469598103934665603ULL;
+        void bytes(const void *data,size_t size) {
+            const auto *byte=static_cast<const unsigned char *>(data);
+            for(size_t i=0;i<size;++i){value^=byte[i];value*=1099511628211ULL;}
+        }
+        void mix(uint64_t number){for(int i=0;i<8;++i){value^=(number>>(8*i))&0xff;value*=1099511628211ULL;}}
+        void ring(const Polygon &points) {
+            mix(points.size());
+            for(auto v:points){mix(std::bit_cast<uint64_t>(v.x));mix(std::bit_cast<uint64_t>(v.y));}
+        }
+        void rings(const std::vector<Polygon> &list) { mix(list.size());for(const auto &points:list)ring(points); }
+        void shapes(const std::vector<RegionShape> &list) {
+            for(const auto &shape:list) {
+                rings(shape.components);
+                for(const auto &holes:shape.holes)rings(holes);
             }
         }
-        return hash;
+    };
+    // Identifies the search a checkpoint was written for: the normalized
+    // instance and the regions the search works on, after the holes are filled
+    // and close vertices merged, with the two options that decide that. The
+    // stored pieces are indices into the regions' decompositions; those have
+    // their own hashes in the file (Checkpoint::pieces).
+    uint64_t search_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Polygon> &input,bool cycle,
+            const std::vector<RegionShape> *shapes,const std::vector<Polygon> &regions,const std::vector<RegionShape> &region_shapes,
+            const tpp::UnorderedTppSolveOptions &options) {
+        Hash hash;
+        hash.mix(cycle);hash.ring({start,target});hash.rings(input);if(shapes)hash.shapes(*shapes);
+        hash.mix(std::bit_cast<uint64_t>(options.feasibility_tolerance));hash.mix(options.region_hole_removal);
+        hash.rings(regions);hash.shapes(region_shapes);
+        return hash.value;
+    }
+    // Of one region's convex pieces, in order. Never 0, which means "not decomposed".
+    uint64_t pieces_hash(const std::vector<Polygon> &pieces) {
+        Hash hash;hash.rings(pieces);return hash.value?hash.value:1;
     }
     // Open subtrees (bound and packed sequence) and the incumbent, all in the
     // search's normalized coordinates, plus the work already done. The
@@ -587,10 +610,13 @@ namespace {
         double settled=std::numeric_limits<double>::infinity();
         double absolute_gap=0,relative_gap=0;
         Polygon path;
+        // pieces_hash of each region some thread has decomposed, 0 for the others.
+        std::vector<uint64_t> pieces;
     };
-    constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','2'};
-    // Format 1 had no `settled` nor gaps: resuming one could overstate the bound.
-    constexpr char checkpoint_magic_1[8]={'T','P','P','C','K','P','T','1'};
+    // The last character is the format. Older ones are refused: format 1 had no
+    // `settled` nor gaps, and format 2 neither identified the numbering of the
+    // pieces nor excluded a file written after a thread had lost its nodes.
+    constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','3'};
     bool sync_to_disk(const std::string &path) {
 #if defined(__unix__)||defined(__APPLE__)
         const int descriptor=::open(path.c_str(),O_RDONLY);
@@ -614,21 +640,27 @@ namespace {
         try {
             std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
             if(!out)throw std::runtime_error("Cannot write the checkpoint "+temporary);
-            auto put=[&](const auto &value){out.write(reinterpret_cast<const char *>(&value),sizeof(value));};
+            Hash checksum;
+            auto put=[&](const auto &value) {
+                checksum.bytes(&value,sizeof(value));out.write(reinterpret_cast<const char *>(&value),sizeof(value));
+            };
             out.write(checkpoint_magic,sizeof(checkpoint_magic));
             put(checkpoint.fingerprint);put(checkpoint.regions);put(checkpoint.cycle);put(checkpoint.index_bytes);
             put(checkpoint.seconds);put(checkpoint.nodes);
             put(checkpoint.settled);put(checkpoint.absolute_gap);put(checkpoint.relative_gap);
             put(uint64_t(checkpoint.path.size()));
             for(auto v:checkpoint.path){put(v.x);put(v.y);}
+            put(uint64_t(checkpoint.pieces.size()));
+            for(uint64_t hash:checkpoint.pieces)put(hash);
             put(count);
             uint64_t written=0;
             each([&](double bound,const std::vector<uint8_t> &bytes) {
-                put(bound);put(uint32_t(bytes.size()));
+                put(bound);put(uint32_t(bytes.size()));checksum.bytes(bytes.data(),bytes.size());
                 out.write(reinterpret_cast<const char *>(bytes.data()),std::streamsize(bytes.size()));
                 ++written;
             });
             if(written!=count)throw std::logic_error("Checkpoint seed count mismatch.");
+            put(uint64_t(checksum.value));
             out.close();
             if(!out)throw std::runtime_error("Writing the checkpoint "+temporary+" failed.");
             if(!sync_to_disk(temporary))throw std::runtime_error("Writing the checkpoint "+temporary+" to disk failed.");
@@ -649,13 +681,15 @@ namespace {
         std::ifstream in(file,std::ios::binary);
         if(!in)return std::nullopt;
         Checkpoint checkpoint;
+        Hash checksum;
         auto get=[&](auto &value) {
             in.read(reinterpret_cast<char *>(&value),sizeof(value));
             if(!in)throw std::runtime_error("Truncated checkpoint "+file);
+            checksum.bytes(&value,sizeof(value));
         };
         char magic[sizeof(checkpoint_magic)];
         in.read(magic,sizeof(magic));
-        if(in&&std::equal(magic,magic+sizeof(magic),checkpoint_magic_1))
+        if(in&&std::equal(magic,magic+sizeof(magic)-1,checkpoint_magic)&&(magic[7]=='1'||magic[7]=='2'))
             throw std::runtime_error("Checkpoint "+file+" has an older format, which cannot be resumed soundly; delete it to start over.");
         if(!in||!std::equal(magic,magic+sizeof(magic),checkpoint_magic))throw std::runtime_error("Not a TPP checkpoint: "+file);
         get(checkpoint.fingerprint);get(checkpoint.regions);get(checkpoint.cycle);get(checkpoint.index_bytes);
@@ -667,6 +701,10 @@ namespace {
         if(points>(uint64_t(1)<<24))throw std::runtime_error("Corrupt checkpoint path in "+file);
         checkpoint.path.resize(points);
         for(auto &v:checkpoint.path){get(v.x);get(v.y);}
+        uint64_t regions=0;get(regions);
+        if(regions!=checkpoint.regions)throw std::runtime_error("Corrupt checkpoint pieces in "+file);
+        checkpoint.pieces.resize(regions);
+        for(auto &hash:checkpoint.pieces)get(hash);
         uint64_t count=0;get(count);
         if(count>(uint64_t(1)<<34))throw std::runtime_error("Corrupt checkpoint seed count in "+file);
         check(checkpoint);
@@ -676,8 +714,12 @@ namespace {
             std::vector<uint8_t> bytes(size);
             in.read(reinterpret_cast<char *>(bytes.data()),std::streamsize(size));
             if(!in)throw std::runtime_error("Truncated checkpoint "+file);
+            checksum.bytes(bytes.data(),bytes.size());
             seed(bound,std::move(bytes));
         }
+        const uint64_t expected=checksum.value;
+        uint64_t stored=0;get(stored);
+        if(stored!=expected)throw std::runtime_error("Corrupt checkpoint "+file+": wrong checksum.");
         return checkpoint;
     }
 
@@ -1294,9 +1336,15 @@ namespace tpp {
 		std::vector<std::vector<Polygon>> pieces(n);
 		auto prepare_pieces = [&](size_t polygon_index) {
 			if (!pieces[polygon_index].empty()) return;
+			// For the checkpoints of a search with subtree threads.
+			auto publish = [&] {
+				if (options.subtree_work)
+					options.subtree_work->piece_hashes[polygon_index].store(pieces_hash(pieces[polygon_index]), std::memory_order_relaxed);
+			};
 			if (general(polygon_index)) pieces[polygon_index] = region_convex_pieces(shape[polygon_index]);
 			else if (polygons[polygon_index].size() <= 2) {
 				pieces[polygon_index].push_back(polygons[polygon_index]);
+				publish();
 				return;
 			}
 			else for (auto piece : decompose_polygon(polygons[polygon_index])) {
@@ -1304,6 +1352,7 @@ namespace tpp {
 				if (piece.size() >= 3) pieces[polygon_index].push_back(std::move(piece));
 			}
 			if (pieces[polygon_index].empty()) throw std::runtime_error("Empty convex decomposition.");
+			publish();
 			++result.decomposed_polygons;
 			result.convex_pieces_generated += pieces[polygon_index].size();
 			result.convex_pieces_min = std::min(result.convex_pieces_min, pieces[polygon_index].size());
@@ -2372,24 +2421,36 @@ namespace tpp {
 		std::deque<Node> handed;
 		bool hand_off = false;
 		double subtree_floor = std::numeric_limits<double>::infinity();
-		const uint64_t fingerprint = subtree_parallel ? instance_fingerprint(start, target, input, cycle, shapes) : 0;
+		const uint64_t fingerprint = subtree_parallel ? search_fingerprint(start, target, input, cycle, shapes, polygons, shape, options) : 0;
 		if (subtree_parallel && !options.checkpoint_file.empty()) {
 			const auto check = [&](const Checkpoint &loaded) {
 				if (loaded.fingerprint != fingerprint || loaded.regions != n || loaded.cycle != uint8_t(cycle)
 					|| loaded.index_bytes != index_bytes)
-					throw std::invalid_argument("Checkpoint " + options.checkpoint_file + " belongs to another instance or build.");
+					throw std::invalid_argument("Checkpoint " + options.checkpoint_file + " belongs to another instance, or to another feasibility tolerance or hole-removal option.");
 				if (options.absolute_gap < loaded.absolute_gap || options.relative_gap < loaded.relative_gap)
 					throw std::invalid_argument("Checkpoint " + options.checkpoint_file
 						+ " pruned subtrees with a larger gap than asked now; delete it to start over.");
 			};
+			std::vector<size_t> named(n, 0);  // One past the largest piece of each region.
 			const auto seed = [&](double bound, std::vector<uint8_t> bytes) {
 				auto sequence = NodeSequence::from_packed(std::move(bytes));
 				sequence.restore(index_bytes);
-				for (auto e : sequence) if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
+				for (auto e : sequence) {
+					if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
+					if (e.piece != none) named[e.polygon] = std::max(named[e.polygon], e.piece + 1);
+				}
 				sequence.make_packed(index_bytes);
 				handed.push_back(Node{std::move(sequence), {}, bound, serial++});
 			};
 			if (auto loaded = read_checkpoint(options.checkpoint_file, check, seed)) {
+				// The piece indices mean what they meant when the file was written
+				// only if the same decompositions come out now.
+				for (size_t j = 0; j < n; ++j) if (named[j]) {
+					prepare_pieces(j);
+					if (named[j] > pieces[j].size() || pieces_hash(pieces[j]) != loaded->pieces[j])
+						throw std::invalid_argument("Checkpoint " + options.checkpoint_file
+							+ " numbers the convex pieces of a region differently (another build); delete it to start over.");
+				}
 				settled_bound = std::min(settled_bound, loaded->settled);
 				if (!loaded->path.empty()) improve(loaded->path, "checkpoint");
 				queue.release();
@@ -3048,7 +3109,8 @@ namespace tpp {
 			const auto subtrees_began = std::chrono::steady_clock::now();
 			if (!result.checkpoint_resumed) handed = queue.release();
 			const size_t threads = options.subtree_threads;
-			auto work = std::make_shared<UnorderedSubtreeWork>(threads);
+			auto work = std::make_shared<UnorderedSubtreeWork>(threads, n);
+			for (size_t j = 0; j < n; ++j) if (!pieces[j].empty()) work->piece_hashes[j].store(pieces_hash(pieces[j]), std::memory_order_relaxed);
 			work->pool = std::move(handed);
 			work->fault = options.subtree_fault;
 			std::make_heap(work->pool.begin(), work->pool.end(), Later{});
@@ -3109,6 +3171,7 @@ namespace tpp {
 					// copy. With an older tour, a resume could not close the gap: the
 					// subtrees that hold a better one are gone.
 					saved.path = shared.best_path();
+					for (const auto &hash : work->piece_hashes) saved.pieces.push_back(hash.load(std::memory_order_relaxed));
 					// The seeds are written under the lock, straight from the pool,
 					// the leftovers and the snapshots: a copy of a frontier that
 					// fills its memory budget would not fit next to it.

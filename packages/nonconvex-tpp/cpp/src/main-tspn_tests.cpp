@@ -16,6 +16,7 @@
 #include <thread>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <numeric>
@@ -940,6 +941,76 @@ void failed_subtree_threads() {
     for(const auto &point:points)require(injected[point]>0,"Fault injection: no fault reached "+point);
     std::filesystem::remove_all(directory);
 }
+// A checkpoint stores convex pieces as indices. A resume that would number them
+// differently (holes kept or filled, vertices merged with another tolerance,
+// another decomposition), a file of an older format and a damaged file are
+// refused; the unchanged search resumes and closes.
+size_t checkpoint_refusals=0;
+void checkpoint_identity() {
+    const auto directory=std::filesystem::temp_directory_path()/
+        ("tpp-identity-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto file=(directory/"identity.ckpt").string();
+    std::mt19937 rng(91223);std::uniform_int_distribution<int> coord(0,24);
+    size_t decomposed=0;
+    for(size_t trial=0;trial<6;++trial) {
+        std::vector<tpp::TspnRegion> regions;
+        for(size_t i=0;i<9;++i) {
+            const double x=coord(rng),y=coord(rng);
+            if(i%3==0)regions.push_back({{box(x,y,8,8),{box(x+1,y+1,6,6)}}});  // a frame
+            else regions.push_back({{Polygon{{x,y},{x+6,y},{x+6,y+1},{x+1,y+1},{x+1,y+6},{x,y+6}},{}}});  // an L
+        }
+        tpp::UnorderedTppSolveOptions exact;exact.max_frontier_bytes=0;exact.relative_gap=1e-9;
+        const auto reference=tpp::tpp_nonconvex_tspn_solve_regions(regions,exact);
+        require(reference.exact,"Checkpoint identity: the reference closes");
+        auto options=exact;options.max_frontier_bytes=1;options.subtree_threads=2;options.checkpoint_file=file;
+        options.max_calls=std::max<size_t>(3,reference.calls/2);
+        std::filesystem::remove(file);
+        if(tpp::tpp_nonconvex_tspn_solve_regions(regions,options).exact)continue;
+        const auto saved=file_bytes(file);
+        options.max_calls=std::numeric_limits<size_t>::max();
+        auto refused=[&](const tpp::UnorderedTppSolveOptions &changed,const std::string &what) {
+            const auto before=file_bytes(file);
+            bool thrown=false;
+            try { tpp::tpp_nonconvex_tspn_solve_regions(regions,changed); } catch(const std::exception &) { thrown=true; }
+            require(thrown,"Checkpoint identity: refused with "+what);
+            require(file_bytes(file)==before,"Checkpoint identity: a refused file is not touched");
+            ++checkpoint_refusals;
+        };
+        auto holes=options;holes.region_hole_removal=false;refused(holes,"holes kept");
+        auto tolerance=options;tolerance.feasibility_tolerance*=2;refused(tolerance,"another tolerance");
+        auto store=[&](const std::string &bytes) { std::ofstream(file,std::ios::binary)<<bytes; };
+        for(const char format:{'1','2'}) { auto old=saved;old[7]=format;store(old);refused(options,"an older format"); }
+        for(size_t k=0;k<8;++k) { auto damaged=saved;damaged[8+(rng()%(saved.size()-8))]^=char(1<<(rng()%8));store(damaged);refused(options,"a damaged file"); }
+        store(saved.substr(0,saved.size()-3));refused(options,"a truncated file");
+        // Another hash of the pieces of every decomposed region, with a valid checksum.
+        auto other=saved;uint64_t points=0;std::memcpy(&points,&saved[62],8);
+        const size_t hashes=62+8+16*points+8;bool any=false;
+        for(size_t j=0;j<regions.size();++j) {
+            uint64_t hash=0;std::memcpy(&hash,&other[hashes+8*j],8);
+            if(hash) { hash^=2;any=true;std::memcpy(&other[hashes+8*j],&hash,8); }
+        }
+        uint64_t checksum=1469598103934665603ULL;
+        for(size_t i=8;i+8<other.size();++i) { checksum^=static_cast<unsigned char>(other[i]);checksum*=1099511628211ULL; }
+        std::memcpy(&other[other.size()-8],&checksum,8);
+        if(any) {
+            // Refused if an open node names a piece; otherwise no index is used.
+            store(other);bool thrown=false;
+            try {
+                const auto resumed=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+                require(resumed.exact&&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound),
+                    "Checkpoint identity: a resume without named pieces closes at the optimum");
+            } catch(const std::invalid_argument &) { thrown=true; }
+            decomposed+=thrown;checkpoint_refusals+=thrown;
+        }
+        store(saved);
+        const auto resumed=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+        require(resumed.checkpoint_resumed&&resumed.exact&&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound),
+            "Checkpoint identity: the unchanged search resumes and closes at the optimum");
+    }
+    require(decomposed>0,"Checkpoint identity: another numbering of the pieces is refused");
+    std::filesystem::remove_all(directory);
+}
 // Holes and disconnected regions (docs/algorithms/tspn.md).
 using Regions=std::vector<tpp::TspnRegion>;
 double signed_area(const Polygon &ring) {
@@ -1197,6 +1268,7 @@ int main() {
         frontier_budget();
         subtree_threads();
         failed_subtree_threads();
+        checkpoint_identity();
         memo_cycle_keys();
         cycle_relaxation_interruptions();
         cycle_proposal_bound_contract();
@@ -1255,6 +1327,6 @@ int main() {
         bool rejected=false;try {tpp::tpp_nonconvex_tspn_solve({box(0,0)},bad);}catch(const std::invalid_argument&){rejected=true;}
         require(rejected,"Open supplied tour rejected");
         std::cout<<"TSPN tests passed: "<<cases<<" exhaustive cases with 1 and 2 threads, "<<interrupted<<" interrupted searches, "
-                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap), "<<fault_checks<<" faults injected in subtree threads and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
+                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap), "<<fault_checks<<" faults injected in subtree threads, "<<checkpoint_refusals<<" checkpoints refused and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
     } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
 }
