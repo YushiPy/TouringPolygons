@@ -129,28 +129,44 @@ def exact_segment_distance_below(s, t):
 	return r
 
 
-def boundary_cells(region, length):
-	"""Segments covering the boundary (a point: one degenerate segment), each at most `length` long."""
+T_BITS = 40  # cell parameters are integers over 2**T_BITS along their edge
+
+
+def region_edges(region):
+	"""Edges of a region: one for a segment, the closed polyline for a polygon, none for a point."""
 	if len(region) == 1:
+		return []
+	if len(region) == 2:
+		return [(region[0], region[1])]
+	return [(region[k], region[(k + 1) % len(region)]) for k in range(len(region))]
+
+
+def cell_endpoints(region, edge, t0, t1):
+	"""Binary64 endpoints of the cell [t0, t1] / 2**T_BITS of an edge (edge -1: the point region)."""
+	if edge < 0:
 		((x, y),) = region
-		return [(x, y, x, y)]
-	edges = (
-		[(region[0], region[1])]
-		if len(region) == 2
-		else [(region[k], region[(k + 1) % len(region)]) for k in range(len(region))]
+		return (x, y, x, y)
+	(x0, y0), (x1, y1) = region_edges(region)[edge]
+	scale = 2.0**-T_BITS
+	return (
+		x0 + (x1 - x0) * (t0 * scale),
+		y0 + (y1 - y0) * (t0 * scale),
+		x0 + (x1 - x0) * (t1 * scale),
+		y0 + (y1 - y0) * (t1 * scale),
 	)
+
+
+def boundary_cells(region, length):
+	"""Descriptors (edge, t0, t1) of cells covering the boundary; each edge is split into a power of two."""
+	if len(region) == 1:
+		return [(-1, 0, 1 << T_BITS)]
 	cells = []
-	for (x0, y0), (x1, y1) in edges:
-		parts = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / length))
-		points = (
-			[(x0, y0)]
-			+ [
-				(x0 + (x1 - x0) * k / parts, y0 + (y1 - y0) * k / parts)
-				for k in range(1, parts)
-			]
-			+ [(x1, y1)]
-		)
-		cells += [(*points[k], *points[k + 1]) for k in range(parts)]
+	for edge, ((x0, y0), (x1, y1)) in enumerate(region_edges(region)):
+		parts = 1
+		while parts < (1 << 20) and math.hypot(x1 - x0, y1 - y0) / parts > length:
+			parts *= 2
+		step = (1 << T_BITS) // parts
+		cells += [(edge, k * step, (k + 1) * step) for k in range(parts)]
 	return cells
 
 
@@ -399,26 +415,39 @@ class CellLP:
 
 
 def make_cells(regions, length):
-	cells, clusters = [], []
-	for i, region in enumerate(regions):
-		c = boundary_cells(region, length)
-		cells += c
-		clusters += [i] * len(c)
-	return np.array(cells, float), np.array(clusters)
+	"""Binary64 cells, their regions, and exact descriptors (region, edge, t0, t1)."""
+	desc = [
+		(i, *c)
+		for i, region in enumerate(regions)
+		for c in boundary_cells(region, length)
+	]
+	return cells_from_descriptors(regions, np.array(desc, np.int64))
 
 
-def refine(cells, clusters, y, shortest):
-	"""Halve every cell the LP visits (y > 0) and that is longer than `shortest`."""
-	length = np.hypot(cells[:, 2] - cells[:, 0], cells[:, 3] - cells[:, 1])
-	split = (y > 1e-7) & (length > shortest)
-	a = cells[split]
-	middle = (a[:, :2] + a[:, 2:]) / 2
-	new = np.concatenate(
-		[cells[~split], np.c_[a[:, :2], middle], np.c_[middle, a[:, 2:]]]
+def cells_from_descriptors(regions, desc):
+	cells = np.array(
+		[cell_endpoints(regions[r], e, t0, t1) for r, e, t0, t1 in desc.tolist()], float
 	)
-	labels = np.concatenate([clusters[~split], clusters[split], clusters[split]])
-	order = np.argsort(labels, kind="stable")
-	return new[order], labels[order], int(split.sum())
+	return cells, desc[:, 0].copy(), desc
+
+
+def refine(regions, desc, y, shortest):
+	"""Halve every cell the LP visits (y > 0) and that is longer than `shortest`."""
+	cells, _, _ = cells_from_descriptors(regions, desc)
+	length = np.hypot(cells[:, 2] - cells[:, 0], cells[:, 3] - cells[:, 1])
+	split = (
+		(y > 1e-7)
+		& (length > shortest)
+		& (desc[:, 1] >= 0)
+		& (desc[:, 3] - desc[:, 2] >= 2)
+	)
+	a = desc[split]
+	middle = (a[:, 2] + a[:, 3]) // 2
+	left = np.c_[a[:, :3], middle]
+	right = np.c_[a[:, :2], middle, a[:, 3]]
+	new = np.concatenate([desc[~split], left, right])
+	order = np.lexsort((new[:, 2], new[:, 1], new[:, 0]))
+	return new[order], int(split.sum())
 
 
 # --- certificate ----------------------------------------------------------------
@@ -506,6 +535,37 @@ def certify(lp, regions):
 	return value + negative, len(pairs)
 
 
+DUAL_BITS = 30  # exported duals are integers over 2**DUAL_BITS
+
+
+def export_certificate(lp, desc, instance, path):
+	"""Cells and duals rounded to multiples of 2**-DUAL_BITS, for the independent checker."""
+	import hashlib
+
+	dual = lp.duals()
+	q = lambda v: round(float(v) * 2.0**DUAL_BITS)
+	data = {
+		"format": "tspn-cell-lagrangian-1",
+		"instance_sha256": hashlib.sha256(Path(instance).read_bytes()).hexdigest(),
+		"t_bits": T_BITS,
+		"dual_bits": DUAL_BITS,
+		"cells": desc.tolist(),
+		"pi": [q(v) for v in dual[: lp.N]],
+		"g": [q(v) for v in dual[lp.N : lp.N + lp.n]],
+		"links": [
+			[v, k, min(0, q(dual[row]))]
+			for (v, k), row in lp.links.items()
+			if q(dual[row]) < 0
+		],
+		"secs": [
+			[np.where(m)[0].tolist(), max(0, q(dual[row]))]
+			for row, m in lp.secs
+			if q(dual[row]) > 0
+		],
+	}
+	Path(path).write_text(json.dumps(data))
+
+
 # --- driver -------------------------------------------------------------------
 
 
@@ -526,12 +586,19 @@ def main(argv=None):
 	)
 	parser.add_argument("--max-cells", type=int, default=4000)
 	parser.add_argument(
+		"--export",
+		type=Path,
+		help="write the last round's cells and rounded duals here (JSON)",
+	)
+	parser.add_argument(
 		"--certify", action="store_true", help="certify the last round's bound (slow)"
 	)
 	args = parser.parse_args(argv)
 	regions = parse_dat(args.instance.read_text())
 	scale = (args.upper or 1.0) / len(regions)
-	cells, clusters = make_cells(regions, args.cell * scale if args.upper else math.inf)
+	cells, clusters, desc = make_cells(
+		regions, args.cell * scale if args.upper else math.inf
+	)
 	margin = coordinate_margin(regions)
 	start = time.time()
 	for round_ in range(args.rounds):
@@ -545,20 +612,23 @@ def main(argv=None):
 		}
 		if args.upper:
 			record["percent"] = 100 * value / args.upper
-		last = round_ == args.rounds - 1
 		y, _ = lp.solution()
-		cells2, clusters2, split = refine(cells, clusters, y, 1e-3 * scale)
-		last = last or not split or len(cells2) > args.max_cells
+		desc2, split = refine(regions, desc, y, 1e-3 * scale)
+		last = round_ == args.rounds - 1 or not split or len(desc2) > args.max_cells
 		if last and args.certify:
 			certified, critical = certify(lp, regions)
 			down = float(certified)
 			if Fraction(down) > certified:
 				down = math.nextafter(down, -math.inf)
 			record |= {"certified": down, "critical_pairs": critical}
+		if last and args.export:
+			export_certificate(lp, desc, args.instance, args.export)
+			record["exported"] = str(args.export)
 		print(json.dumps(record), flush=True)
 		if last:
 			break
-		cells, clusters = cells2, clusters2
+		desc = desc2
+		cells, clusters, desc = cells_from_descriptors(regions, desc)
 	return 0
 
 

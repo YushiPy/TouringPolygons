@@ -45,13 +45,42 @@ class CellLP(unittest.TestCase):
 	def test_four_squares(self):
 		# Optimum: the square through the inner corners, 4 * 9 = 36.
 		regions = [square(0, 0), square(10, 0), square(10, 10), square(0, 10)]
-		cells, clusters = cell.make_cells(regions, 0.25)
+		cells, clusters, _ = cell.make_cells(regions, 0.25)
 		lp = cell.CellLP(cells, clusters, cell.coordinate_margin(regions))
 		value = lp.solve()
 		certified, _ = cell.certify(lp, regions)
 		self.assertLessEqual(certified, 36)
 		self.assertGreater(float(certified), 36 - 1e-6)
 		self.assertLessEqual(value, 36 + 1e-9)
+
+	def test_independent_checker(self):
+		import json
+		import tempfile
+
+		import cell_bound_check as check
+
+		regions = [square(0, 0), square(10, 0), square(10, 10), square(0, 10)]
+		text = f"{len(regions)} 4\n" + "".join(
+			"4\n" + "".join(f"{x} {y}\n" for x, y in r) for r in regions
+		)
+		with tempfile.TemporaryDirectory() as folder:
+			instance, certificate = (
+				Path(folder) / "squares.dat",
+				Path(folder) / "cert.json",
+			)
+			instance.write_text(text)
+			cells, clusters, desc = cell.make_cells(cell.parse_dat(text), 0.25)
+			lp = cell.CellLP(cells, clusters, cell.coordinate_margin(regions))
+			lp.solve()
+			cell.export_certificate(lp, desc, instance, certificate)
+			bound, _ = check.check(instance, certificate)
+			self.assertLessEqual(bound, 36)
+			self.assertGreater(bound, 36 - 1e-6)
+			data = json.loads(certificate.read_text())
+			data["cells"] = data["cells"][1:]
+			certificate.write_text(json.dumps(data))
+			with self.assertRaises(SystemExit):
+				check.check(instance, certificate)
 
 
 if __name__ == "__main__":
