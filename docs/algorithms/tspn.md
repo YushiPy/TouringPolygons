@@ -78,7 +78,12 @@ requested gap. The node is solved again to its gap and, if that does not prune
 it, once more with gap zero; its bound is then the length of a tour that
 visits every region, at least the incumbent, so it is pruned. Before
 2026-12-20 the search stopped there with the node open, which kept the
-interval valid but could end a search short of the requested gap.
+interval valid but could end a search short of the requested gap. With gaps
+near rounding, even that bound can stay below the cutoff by the oracle's own
+rounding. The node is then settled: its bound enters the global lower bound
+like a pruned node's, the other open nodes are searched, and the final gap
+decides (until 2026-12-22 the search ended there, with other nodes open far
+below the incumbent). If a limit comes first, the node stays open.
 
 As in the endpoint search, crossings of a partial tour and repeated visits to
 one region do not authorize pruning. The existing counterexamples and their
@@ -208,9 +213,13 @@ and its oracle calls are those of the plain mode.
   closest point if that suffices; else `P` plus a step perpendicular to the
   region's edge closest to `P`, on either side, starting at twice the computed
   distance and doubling (a step across the edge crosses it, and the exact test
-  decides which side worked); else points toward the region's nearest vertex,
-  and at last that vertex, which always belongs to the region. The detour
-  adds twice the distance to `T`. A first version without the perpendicular
+  decides which side worked), as long as they are shorter than the way to the
+  region's nearest vertex; or a point toward that vertex, if closer than the
+  step found; or that vertex, which always belongs to the region. The detour
+  adds twice the distance to `T`, so at most twice the distance to the vertex.
+  Before 2026-12-22 the steps had no such limit: next to a convex vertex they
+  can all miss until they cross a far edge, and a tour within `1e-16` of the
+  region became up to 26% longer. A first version without the perpendicular
   steps moved along an edge from a point just outside it and fell back to the
   vertex on 11 of Fekete's 558 instances, raising the length by up to 4.6%.
   A detour splits a segment at a rounded point, and the halves can miss a
@@ -220,14 +229,30 @@ and its oracle calls are those of the plain mode.
   regions still missed get a detour from a vertex of the tour to one of
   their own vertices, which splits no segment and therefore loses no region.
 - **The upper bound** is the length of that tour rounded upward: each segment
-  length gets a relative `4 eps` and every addition one step up. A segment between
+  length gets a relative `4 eps` and every addition one step up. A segment
+  shorter than `2^-500` is measured after an exact scaling by a power of two,
+  since its squares would underflow. Coordinates above `2^508` (about 8e152),
+  whose squares could overflow, are refused. A segment between
   equal points adds nothing, so a zero optimum (two touching regions) stays
   exactly zero; before 2026-12-20 it became `6e-323` and an instance with
   `absolute_gap = 0` ended uncertified. When the lower bound is zero and the tour is
   positive (points that differ in the last bits), each point of the tour and
   each region vertex nearest to its first point is tested exactly against
   every region; one inside all of them becomes a one-point tour of length
-  zero (instance `8i1000a` of Birgin and Ertel, 2026-12-20).
+  zero (instance `8i1000a` of Birgin and Ertel, 2026-12-20). Since 2026-12-22 a point
+  inside the common intersection, proposed by clipping the convex pieces
+  against each other, is tested in the same way when the tour is that short:
+  regions that share an area always have such a point. Regions that share only
+  a point without binary64 coordinates end uncertified with `absolute_gap = 0`.
+
+**Units of the tolerance.** `feasibility_tolerance` (default `1e-8`) is in the
+input's units, and `absolute_gap` too. The bounds are valid at any scale, but
+the search takes a region closer than the tolerance as visited, and the strict
+detours then pay that distance: an instance whose size is not far above `1e-8`
+may end with `numerical_limit` before a small relative gap. Pass a smaller
+`--feasibility-tolerance` for such units. In the other direction, the tolerance
+is never below `64 eps` times the largest coordinate or extent, the
+rounding of the coordinates themselves (more than `1e-8` from about `1e6`).
 
 The status `exact` is decided again with these bounds. The plain mode keeps
 the tolerance semantics of Fekete et al.'s solver, whose tours may miss a

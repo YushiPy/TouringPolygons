@@ -1310,6 +1310,117 @@ void strict_detours_keep_regions() {
         check(p);
     }
 }
+// Found by comparing the solver with brute force on small random instances
+// (2026-12): each case below used to end with a wrong or uncertified result.
+void brute_force_regressions() {
+    using tpp::unordered_detail::path_meets_region;
+    auto length_of=[](const Polygon &path) {
+        long double total=0;
+        for(size_t i=0;i+1<path.size();++i)total+=std::hypot((long double)path[i+1].x-path[i].x,(long double)path[i+1].y-path[i].y);
+        return total;
+    };
+    auto options=[](double absolute,double relative) {
+        tpp::UnorderedTppSolveOptions o;o.absolute_gap=absolute;o.relative_gap=relative;return o;
+    };
+    auto expect=[&](const Polygons &p,const tpp::UnorderedTppSolveOptions &o,double optimum,const std::string &name) {
+        const auto r=tpp::tpp_nonconvex_tspn_solve(p,o);
+        for(const auto &region:p)require(path_meets_region(r.path,region),name+": every region met exactly");
+        require(r.upper_bound>=length_of(r.path)&&r.lower_bound<=r.upper_bound,name+": the bounds enclose the tour");
+        require(std::abs(r.upper_bound-optimum)<=1e-5*optimum&&r.upper_bound-r.lower_bound<=1e-3*r.upper_bound,name+": the optimum");
+        return r;
+    };
+    // Disjoint collinear segments whose cross product rounds to a nonzero
+    // value do not touch, whatever the evaluation order or FMA contraction.
+    std::mt19937_64 rng(1222);std::uniform_real_distribution<double> unit(0,1);
+    for(size_t trial=0;trial<20000;++trial) {
+        const double k=double(1+rng()%9),l=double(rng()%9),scale=trial%2?.1:1;
+        auto at=[&](double t){return Vector2{k*t*scale,l*t*scale};};
+        const Polygon path{at(6),at(9)},segment{at(0),at(3)};
+        const double distance=3*scale*std::hypot(k,l);
+        require(std::abs(tpp::unordered_detail::contact(path,segment,0).distance-distance)<=1e-12*distance,"Collinear: segment contact");
+        // A triangle beside the line, touching it along its first edge.
+        const Polygon triangle{at(0),at(3),at(2)+Vector2{-l,k}*.3*scale};
+        require(std::abs(tpp::unordered_detail::contact(path,triangle,0).distance-distance)<=1e-9*distance,"Collinear: polygon contact");
+        require(tpp::segment_segment_intersection_safe(at(6),at(9),at(0),at(3)).x==std::numeric_limits<double>::infinity(),
+            "Collinear: no intersection point");
+    }
+    const auto gap=options(0,1e-3);
+    require(expect({{{6,6}},{{9,9}},{{0,0},{3,3},{2,4}}},gap,12*std::sqrt(2.),"Collinear").exact,"Collinear: certified");
+    // The nearest vertex is about 1e-16 from the tour, but the perpendicular
+    // steps first cross the region at its far edge.
+    require(expect({
+        {{6.837676780254314,1.2935012128264933},{5.311168378645709,1.996587582408487},{5.6449188975315305,1.5508989132586215},{4.9038500649873225,0.9947040151038428},{5.463845138278294,0.7780308616952285},{5.288098562988845,0.4117149712710596}},
+        {{5.166995258862652,3.9869497525308866},{4.620301985214528,3.332604604262415},{4.679866061173844,3.0157493366368726},{5.941397405997895,3.246709707552275}},
+        {{3.4847211577284716,0.061319724560348905},{4.146172319690272,0.6154711442270465},{2.718426929289222,0.43855381830910006},{1.902387583572912,-0.35132570921330236},{2.586584313665081,-0.5540080676708795}},
+        {{3.8832250108768167,5.48647142813891},{3.761555923785824,5.609319546264999},{3.704670106194885,5.228084908746795},{3.41690891346207,5.23597206632354},{3.326581467322412,5.01084320013469},{3.937633862632782,4.962629964423847}},
+        {{4.567347401001824,1.2109912320099212},{3.956836281425058,0.8857769482415713},{4.463935631985238,0.42235399087320913},{4.580914996392982,0.5320435814495958}},
+        {{4.116127004179238,4.340607898187726},{3.9936787014703974,4.4021910535771145},{3.82560947537019,4.684517419135766},{3.3485761909783727,4.527636182823279},{3.104650955471083,4.083891744570093}}},
+        gap,9.316429990483,"Detour at a vertex").exact,"Detour at a vertex: certified");
+    // The same at a region with a hole, whose hole's boundary is the nearest.
+    const Regions holed{{{box(-5,-5,10,10),{box(-3,-3,6,6)}}},
+        {{{{-0.8929820536716169,-0.7164040818547699},{-0.12702442858743623,-0.7164040818547699}},{}},
+         {{{-0.5813846618483086,-0.18687384288044273},{-0.5711923314648681,-0.34189854104815115},{-0.12602159424411444,-0.3999240733858558}},{}},
+         {{{8.139717593454373,8.07333995418531},{7.772079553105191,8.12413053834806},{8.005468060117677,7.794351815789444}},{}}},
+        {{{{0.8115253469504722,-0.13044034229357426}},{}}}};
+    const auto holed_result=tpp::tpp_nonconvex_tspn_solve_regions(holed,gap);
+    require(holed_result.exact&&std::abs(holed_result.upper_bound-6.2968322)<=1e-5,"Detour at a hole's vertex");
+    // Lengths at any scale: squares that underflow, coordinates whose rounding
+    // exceeds the tolerance, and coordinates whose squares overflow (refused).
+    for(const double scale:{1e-310,1e-300,1e-170,1e-159,1e-100,1e-8,1.,1e9,1e100,1e150}) {
+        auto at=[&](double x,double y,double w,double h) {return box(x*scale,y*scale,w*scale,h*scale);};
+        const auto r=tpp::tpp_nonconvex_tspn_solve({at(0,0,1,1),at(3,0,1,1),at(1.5,3,1,1)},options(0,1e-3));
+        require(r.upper_bound>=length_of(r.path)&&r.upper_bound>0&&r.lower_bound<=r.upper_bound,"Scale: a valid upper bound");
+        // The feasibility tolerance is in input units: far below it, the search
+        // may stop short of the gap, with valid bounds.
+        require(scale<1||(r.exact&&std::abs(r.upper_bound/scale-2-2*std::sqrt(5.))<1e-2),"Scale: certified");
+    }
+    for(const double scale:{1e155,1e160,1e200,1e300}) {
+        bool refused=false;
+        try {tpp::tpp_nonconvex_tspn_solve({box(0,0,scale,scale),box(3*scale,0,scale,scale),{{5*scale,5*scale}}});}
+        catch(const std::invalid_argument &) {refused=true;}
+        require(refused,"Scale: coordinates above the limit are refused");
+    }
+    const Polygons far{{{2877080168.4689317,1651203641.6104772},{130827974.0203695,2112839224.0665698},{1181741229.5495036,297933779.8158082},{2563189735.370303,795770423.9980121}},
+        {{5487017824.0808,3912956201.5244446},{5405362147.01665,4198384107.250666},{4965685080.453344,3691160222.9169664},{5612672458.449093,3404621126.5569096},{5776421174.304933,3181646617.490637}},
+        {{1018969252.6091474,4127977592.404887},{556550549.1140503,4407240032.253108},{-147059309.02960485,4448301293.336359},{-55965593.12154281,4149596458.865867},{323323655.7865064,4091574764.324471},{338999419.97455853,4013992947.3063054},{709373316.1806254,3945211520.0280046}},
+        {{5405086491.702208,1464470171.2206693},{4112888310.9793735,586864476.0950186}},
+        {{5126195605.982904,1391216092.3474214},{5059134402.916334,1537011392.845199},{3896874550.082977,1575817035.3173492},{4922228071.71796,444377426.30617636}}};
+    for(const bool strict:{true,false}) {
+        auto o=options(1e-7,1e-9);o.strict_certificate=strict;
+        const auto r=tpp::tpp_nonconvex_tspn_solve(far,o);
+        require(r.exact&&std::abs(r.upper_bound-11723499005.8884)<1,"Coordinates near 1e9: certified");
+        o.initial_path=r.path;
+        require(tpp::tpp_nonconvex_tspn_solve(far,o).exact,"Coordinates near 1e9: the tour is accepted as an initial path");
+    }
+    // Two regions that share an area, met by the tour at two points an ulp apart.
+    const auto common=tpp::tpp_nonconvex_tspn_solve({
+        {{1.6872664492109977,0.6931069781752004},{0.4338800120238029,0.6568458905917779},{0.6762336252020067,0.36143434427671906},{1.4971942907481237,0.14622194426919066},{2.0390535024031515,0.1554780258799573}},
+        {{2.8731356703057593,0.6127172467443153},{0.8081094292902236,0.23044924427591557},{2.822810007117557,0.137195742945094}}},gap);
+    require(common.exact&&common.upper_bound==0,"A shared area: a tour of length zero");
+    // Zero gaps: a leaf solved to rounding must not end the search while other
+    // nodes have lower bounds far below its tour (here 31.3 against 35.8).
+    const Polygons aligned{{{22,11}},{{6,3},{10,5}},{{22,11},{26,13},{25,15}},{{12,6},{14,7}},{{2,1},{8,4}},{{24,12},{30,15},{29,17}}};
+    using Strategy=tpp::UnorderedSearchStrategy;
+    for(const auto &[strategy,bytes,threads]:{std::tuple{Strategy::BestBoundDive,size_t(4)<<30,size_t(1)},
+            {Strategy::DfsBfs,size_t(4)<<30,size_t(1)},{Strategy::BestBoundDive,size_t(1),size_t(1)},{Strategy::BestBoundDive,size_t(1),size_t(2)}}) {
+        auto o=options(0,0);
+        o.search_strategy=strategy;o.max_frontier_bytes=bytes;o.subtree_threads=threads;
+        const auto r=expect(aligned,o,16*std::sqrt(5.),"Zero gaps");
+        require(r.upper_bound-r.lower_bound<=1e-11*r.upper_bound,"Zero gaps: every node searched");
+    }
+    // One oracle call whose rational boundary search bisected without end on a
+    // piece without the optimum: a requested gap now ends it.
+    const Polygons stalled{
+        {{-0x1.854da156e9a81p-3,-0x1.56ffdf96a546ep-4},{-0x1.54230977f9b06p-3,-0x1.fbdd08a1c3294p-4},{0x1.250df3f3a642dp-4,-0x1.fffffffffffffp-2},{0x1.702b0a1062303p-3,-0x1.b1b37ae54aa27p-2},{0x1.937ed6197600ap-2,0x1.dc3b98877ccdfp-3}},
+        {{-0x1.093a8fb9d6b37p-2,-0x1.60dee68be0a58p-4},{-0x1.29ba40e1b5f7bp-4,-0x1.a8286441d86d6p-3},{0x1.5d2b23f9c19bbp-2,-0x1.6b3bc6487aa01p-6},{0x1.c20a2813a81p-3,0x1.3d3fb66a98396p-2}},
+        {{0x1.fa9882a481221p-4,0x1p-1},{0x1.8bab7a0e65466p-3,-0x1.5eb6e264c971cp-2},{0x1.728f7fc692434p-2,-0x1.2ae2b1dc497b6p-2},{0x1.e4e36998649ap-2,-0x1.34a736551fd14p-4}},
+        {{-0x1.e4e369986499fp-2,0x1.57e16f4105964p-6},{-0x1.093feb3372b9cp-2,-0x1.80848d9481203p-2},{0x1.c26158aac187ap-3,-0x1.15cb451f716edp-2},{-0x1.3ba89bcd32ecfp-4,0x1.de678758e9306p-4}},
+        {{0x1.3da919d93d49dp-9,-0x1.dfb76d555236dp-4},{0x1.48e2f8f5e0824p-2,-0x1.b87938189810cp-4},{0x1.2aba2df314d4ap-2,0x1.45870f2124d97p-4}}};
+    tpp::ConvexCycleDoubleOptions call;call.max_gap=6.48823e-9;call.max_seconds=20;
+    const auto closed=tpp::tpp_convex_solve_cycle_double(stalled,call);
+    require(closed.status==tpp::ConvexCycleStatus::GapClosed||closed.status==tpp::ConvexCycleStatus::Optimal,"Oracle call: the requested gap ends it");
+    require(closed.certificate.upper_bound-closed.certificate.lower_bound<=call.max_gap,"Oracle call: within the gap");
+}
 int main() {
     try {
         frontier_budget();
@@ -1317,6 +1428,7 @@ int main() {
         failed_subtree_threads();
         checkpoint_identity();
         strict_detours_keep_regions();
+        brute_force_regressions();
         memo_cycle_keys();
         cycle_relaxation_interruptions();
         cycle_proposal_bound_contract();

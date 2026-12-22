@@ -992,12 +992,14 @@ namespace tpp {
             exact_options.bound_first=bound_first;
             exact_options.max_seconds=std::max(0.0,seconds-std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count());
             exact_options.stop_requested=stop_requested;
+			exact_options.max_gap=tolerance;exact_options.known_lower_bound=out.lower_bound;
 			for(size_t i=0;i<regions.size();++i)exact_options.initial_contacts.emplace_back(out.path[i]);
 			const auto exact=tpp_convex_solve_cycle(regions,exact_options);
-			if (exact.status!=ConvexCycleStatus::Optimal&&exact.status!=ConvexCycleStatus::CertifiedBound&&exact.status!=ConvexCycleStatus::Interrupted)
+			if (exact.status!=ConvexCycleStatus::Optimal&&exact.status!=ConvexCycleStatus::CertifiedBound&&exact.status!=ConvexCycleStatus::Interrupted
+				&&exact.status!=ConvexCycleStatus::GapClosed)
 				throw std::runtime_error("Exact cycle refinement failed: "+exact.diagnostic);
 			out.lower_bound=std::max(out.lower_bound,exact.certificate.lower_bound);
-			if(exact.status==ConvexCycleStatus::Optimal&&exact.contacts.size()==regions.size()) {
+			if((exact.status==ConvexCycleStatus::Optimal||exact.status==ConvexCycleStatus::GapClosed)&&exact.contacts.size()==regions.size()) {
 				// Rounded double contacts can stay far from the optimum, notably on
 				// points and segments, which have no interior to round into. The
 				// exact optimum's rounded contacts are then a better path; like any
@@ -1007,7 +1009,7 @@ namespace tpp {
 				rounded.push_back(rounded.front());
 				const double length=path_length(rounded);
 				if(std::isfinite(length)&&(out.path.empty()||length<path_length(out.path))) {
-					// The certified bound is the exact optimum's outward-rounded
+					// The certified bound is the exact cycle's outward-rounded
 					// length; the rounded contacts only represent that cycle.
 					out.path=std::move(rounded);out.upper_bound=std::max(exact.certificate.upper_bound,out.lower_bound);
 				}
@@ -3425,23 +3427,35 @@ namespace tpp {
 			|| !std::isfinite(options.feasibility_tolerance) || options.feasibility_tolerance <= 0
 			|| options.threads == 0 || options.threads > static_cast<size_t>(std::numeric_limits<int>::max()))
 			throw std::invalid_argument("Invalid endpoints or unordered TPP options.");
+		constexpr double max_coordinate = 0x1p508;
 		Vector2 minimum = start, maximum = start;
 		auto include = [&](Vector2 point) {
 			if (!point.is_finite()) throw std::invalid_argument("Expected finite polygon coordinates.");
+			// The tour is checked and measured in these coordinates, whose
+			// squares must not overflow.
+			if (!(std::max(std::abs(point.x), std::abs(point.y)) <= max_coordinate))
+				throw std::invalid_argument("Coordinates above 2^508 (about 8e152) are not supported.");
 			minimum.x = std::min(minimum.x, point.x);
 			minimum.y = std::min(minimum.y, point.y);
 			maximum.x = std::max(maximum.x, point.x);
 			maximum.y = std::max(maximum.y, point.y);
 		};
+		include(start);
 		include(target);
 		for (const auto &polygon : input) for (auto point : polygon) include(point);
 		if (shapes) for (const auto &shape : *shapes) for (size_t i = 0; i < shape.components.size(); ++i) {
 			for (auto point : shape.components[i]) include(point);
 			for (const auto &hole : shape.holes[i]) for (auto point : hole) include(point);
 		}
+		// The coordinates themselves are rounded, so no path can be asked to
+		// meet a region closer than that; from about 1e6 it exceeds 1e-8.
+		const double numerical_floor = 64 * std::numeric_limits<double>::epsilon();
+		const double floored_tolerance = std::max(options.feasibility_tolerance, numerical_floor
+			* std::max({maximum.x - minimum.x, maximum.y - minimum.y, std::abs(minimum.x), std::abs(minimum.y), std::abs(maximum.x), std::abs(maximum.y)}));
 		if (options.initial_path) {
 			const auto &path = *options.initial_path;
-			if (path.size() < 2 || !std::all_of(path.begin(), path.end(), [](auto point) { return point.is_finite(); })
+			if (path.size() < 2 || !std::all_of(path.begin(), path.end(), [](auto point) {
+					return std::max(std::abs(point.x), std::abs(point.y)) <= max_coordinate; })
 				|| (cycle ? path.front().distance_to(path.back()) > options.feasibility_tolerance
 					: path.front().distance_to(start) > options.feasibility_tolerance || path.back().distance_to(target) > options.feasibility_tolerance))
 				throw std::invalid_argument("Initial path needs finite points and matching endpoints.");
@@ -3450,7 +3464,7 @@ namespace tpp {
 			else {snapped.front() = start; snapped.back() = target;}
 			for (size_t i = 0; i < input.size(); ++i) {
 				if (input[i].empty()) throw std::invalid_argument("Expected nonempty regions.");
-				if (!(input_contact(snapped, i, options.feasibility_tolerance).distance <= options.feasibility_tolerance))
+				if (!(input_contact(snapped, i, floored_tolerance).distance <= floored_tolerance))
 					throw std::invalid_argument("Initial path does not visit every polygon.");
 			}
 		}
@@ -3506,7 +3520,6 @@ namespace tpp {
 				report(progress);
 			};
 		}
-		const double numerical_floor = 64 * std::numeric_limits<double>::epsilon();
 		normalized_options.feasibility_tolerance = std::max(options.feasibility_tolerance / divisor, numerical_floor);
 		normalized_options.max_seconds = std::max(0.0, options.max_seconds - elapsed());
 		const double normalization_seconds = elapsed();
@@ -3591,10 +3604,6 @@ namespace tpp {
 			result.path.insert(result.path.begin() + from + 1, {to, vertex});
 		};
 		auto covered = [&](const Polygon &path) { return covered_within(path, options.feasibility_tolerance); };
-		// The coordinates themselves are rounded, so no path can be asked to
-		// meet a region closer than that; from about 1e8 it exceeds 1e-8.
-		const double reach = std::max({divisor, std::abs(minimum.x), std::abs(minimum.y), std::abs(maximum.x), std::abs(maximum.y)});
-		const double floored_tolerance = std::max(options.feasibility_tolerance, numerical_floor * reach);
 		if (!covered(result.path)) {
 			// The strict certificate below repairs what the first round leaves, exactly.
 			const size_t rounds = options.strict_certificate ? 0 : detour_rounds;
@@ -3736,15 +3745,15 @@ namespace tpp {
 			// Length rounded upward: each computed segment length is within a
 			// relative 4 eps of the exact one (two subtractions, two squares, a
 			// sum and a square root), and every addition is followed by one step
-			// up. A segment whose squares would leave the normal range is
-			// measured after an exact scaling by a power of two; scaling back
-			// rounds only in the subnormal range, by less than one step.
+			// up. A segment whose squares would underflow is measured after an
+			// exact scaling by a power of two; scaling back rounds only in the
+			// subnormal range, by less than one step.
 			const double up = std::numeric_limits<double>::infinity(), eps = std::numeric_limits<double>::epsilon();
 			double length = 0;
 			auto length_above = [&](Vector2 d) {
 				const double largest = std::max(std::abs(d.x), std::abs(d.y));
 				int shift = 0;
-				if (!(largest >= 0x1p-500 && largest <= 0x1p500) && std::isfinite(largest)) {
+				if (largest < 0x1p-500) {
 					shift = std::ilogb(largest);
 					d = {std::ldexp(d.x, -shift), std::ldexp(d.y, -shift)};
 				}
@@ -3758,7 +3767,6 @@ namespace tpp {
 				if (d.x == 0 && d.y == 0) continue;
 				length = std::nextafter(length + length_above(d), up);
 			}
-			if (!std::isfinite(length)) throw std::overflow_error("The length of the tour exceeds the largest binary64 number.");
 			// A zero lower bound with a tiny positive tour: when one point lies
 			// exactly in every region, the one-point tour has length zero. The
 			// candidates are the tour's points and the region vertices nearest to
