@@ -1263,12 +1263,60 @@ void strict_certificate() {
     const auto r=tpp::tpp_nonconvex_tspn_solve(far,loose);
     for(const auto &region:far)require(path_meets_region(r.path,region),"Strict: a loose tolerance still meets every region exactly");
 }
+// The strict certificate's detours split a segment of the tour at a rounded
+// point, which can lose a region that the whole segment only touched. The
+// repair must go on until every region is met. Two reduced cases that used to
+// end with "a region is not met exactly", then rotated instances with many
+// aligned vertices, where the same happened about twice in a thousand.
+void strict_detours_keep_regions() {
+    tpp::UnorderedTppSolveOptions options;options.max_calls=60;options.absolute_gap=0;options.relative_gap=1e-3;
+    auto check=[&](const Polygons &p) {
+        const auto r=tpp::tpp_nonconvex_tspn_solve(p,options);
+        for(const auto &region:p)require(tpp::unordered_detail::path_meets_region(r.path,region),"Strict detours: every region met exactly");
+        double length=0;for(size_t i=0;i+1<r.path.size();++i)length+=r.path[i].distance_to(r.path[i+1]);
+        require(r.path.front()==r.path.back()&&r.lower_bound<=r.upper_bound&&r.upper_bound>=length,"Strict detours: a closed tour within its bounds");
+    };
+    check({
+        {{1931.0649286705143,1274.9413711711115},{1963.3914542366329,1258.8169876224899},{1944.4360593551926,1273.8400700255343}},
+        {{1409.7827470566767,655.55386150376421},{1443.0270235774433,650.57208685904129},{1432.1118686017007,672.41174122825305}},
+        {{1298.6719194202983,723.04003773237423},{1337.5820788137969,735.09198761496702},{1338.030797871626,770.50453696130955}},
+        {{1223.4584360972112,768.72298779481775},{1207.7698118616063,785.27191735518466},{1185.8516944356679,791.56446282603963}},
+        {{1633.7137996776858,519.5432601814889},{1644.185260098388,521.37315544014859}},
+        {{1690.9366060426191,952.7886299567715},{1716.5775662663987,937.21489698093842},{1777.8342493046755,1038.069340527805},{1752.1932890808957,1053.6430735036381}},
+        {{1595.6167014768175,1244.6843575609391},{1619.7948668237964,1244.0391285673679}},
+        {{1988.7780915747721,1005.8871185981657},{2082.6968744207661,1089.2433554897568}}});
+    check({
+        {{1630.9011711075912,954.46163913993291},{1646.956128236694,901.85709226817789},{1762.6861313545551,937.17799795220424},{1746.631174225452,989.78254482395914}},
+        {{1700.667257541329,725.87097182448849},{1808.137453257091,685.48338669222505}},
+        {{1818.5982153623759,339.46666389377901},{1840.1867684743274,311.55278966370395},{1845.7203644571759,336.2434623053839}},
+        {{1046.5246878403057,813.74871932032283},{1037.6369729306093,849.72104929328907},{1024.9234727938763,884.52574602050231}},
+        {{1357.496356881818,479.98739583670522},{1383.6625114417623,395.96607499761632},{1367.0154469907654,452.22354581654076}},
+        {{1691.0342832638676,757.43369994754141},{1792.137893631477,826.97548573590461},{1669.4330682174382,828.21072664772089}},
+        {{984.25890014416882,332.61778944511769},{1097.6977276552448,265.82233740747995}},
+        {{1287.349044776849,24.680516243997886},{1343.2518613000595,-28.308870474214359},{1366.5582497126672,25.504913729015357}}});
+    std::mt19937_64 rng(91224);std::uniform_real_distribution<double> unit(0,1);
+    for(size_t trial=0;trial<1500;++trial) {
+        const double angle=6.28*unit(rng),c=std::cos(angle),s=std::sin(angle),offset=double(rng()%3)*1e3*unit(rng);
+        auto at=[&](double x,double y) { return Vector2{x*c-y*s+offset,x*s+y*c+offset}; };
+        Polygons p;
+        for(size_t i=0,n=5+rng()%30;i<n;++i) {
+            const double x=double(rng()%1000),y=200*double(rng()%5),w=double(1+rng()%125),h=double(1+rng()%125);
+            switch(rng()%3) {
+                case 0:p.push_back({at(x,y),at(x+w,y),at(x+w,y+h),at(x,y+h)});break;
+                case 1:p.push_back({at(x,y),at(x+w,y+h/2),at(x+w/3,y+h)});break;
+                default:p.push_back({at(x,y),at(x+w,y+h)});
+            }
+        }
+        check(p);
+    }
+}
 int main() {
     try {
         frontier_budget();
         subtree_threads();
         failed_subtree_threads();
         checkpoint_identity();
+        strict_detours_keep_regions();
         memo_cycle_keys();
         cycle_relaxation_interruptions();
         cycle_proposal_bound_contract();

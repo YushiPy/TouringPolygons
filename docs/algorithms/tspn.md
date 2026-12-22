@@ -213,6 +213,12 @@ and its oracle calls are those of the plain mode.
   adds twice the distance to `T`. A first version without the perpendicular
   steps moved along an edge from a point just outside it and fell back to the
   vertex on 11 of Fekete's 558 instances, raising the length by up to 4.6%.
+  A detour splits a segment at a rounded point, and the halves can miss a
+  region that the whole segment only touched. Until 2026-12-22 the solve then
+  ended with an exception, about twice in a thousand random rotated instances.
+  The detours now repeat until every region is met; after eight rounds, the
+  regions still missed get a detour from a vertex of the tour to one of
+  their own vertices, which splits no segment and therefore loses no region.
 - **The upper bound** is the length of that tour rounded upward: each segment
   length gets a relative `4 eps` and every addition one step up. A segment between
   equal points adds nothing, so a zero optimum (two touching regions) stays

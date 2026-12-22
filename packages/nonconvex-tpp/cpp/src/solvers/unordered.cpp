@@ -3482,11 +3482,35 @@ namespace tpp {
 				if (!(input_contact(path, i, options.feasibility_tolerance).distance <= options.feasibility_tolerance)) return false;
 			return true;
 		};
+		// A detour from the middle of a segment splits it at a rounded point, and
+		// the two halves may miss another region that the whole segment only
+		// touched. So the detours below are repeated while some region is missed.
+		// If that does not settle in a few rounds, the regions still missed get a
+		// detour from a vertex of the path to one of their own vertices: it
+		// splits no segment, so it loses no region, and it ends the repair.
+		constexpr size_t detour_rounds = 8;
+		auto detour_from_vertex = [&](size_t region) {
+			size_t from = 0;
+			Vector2 to = input[region].front();
+			double best = std::numeric_limits<double>::infinity();
+			auto consider = [&](const Polygon &ring) {
+				for (size_t i = 0; i < result.path.size(); ++i) for (auto v : ring) {
+					const double squared = (v - result.path[i]).length_squared();
+					if (squared < best) { best = squared; from = i; to = v; }
+				}
+			};
+			if (shapes && (*shapes)[region].general()) for (const auto &component : (*shapes)[region].components) consider(component);
+			else consider(input[region]);
+			const Vector2 vertex = result.path[from];
+			result.path.insert(result.path.begin() + from + 1, {to, vertex});
+		};
 		if (!covered(result.path)) {
+			for (size_t round = 0; round <= detour_rounds && !covered(result.path); ++round)
 			for (size_t region = 0; region < input.size(); ++region) {
 				const auto &polygon = input[region];
 				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
 				if (missing.distance <= options.feasibility_tolerance) continue;
+				if (round == detour_rounds) { detour_from_vertex(region); continue; }
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(missing.position))), result.path.size() - 2);
 				const double rate = std::clamp(missing.position - segment, 0.0, 1.0);
 				const auto point = result.path[segment]
@@ -3507,7 +3531,8 @@ namespace tpp {
 				}
 				result.path.insert(result.path.begin() + segment + 1, {point, nearest, point});
 			}
-			if (!covered(result.path)) throw std::runtime_error("Failed to restore a normalized feasible path.");
+			// The strict certificate below repairs whatever is left, exactly.
+			if (!options.strict_certificate && !covered(result.path)) throw std::runtime_error("Failed to restore a normalized feasible path.");
 			result.upper_bound = path_length(result.path);
 			result.lower_bound = std::min(result.lower_bound, result.upper_bound);
 			const double gap = options.absolute_gap + options.relative_gap * std::abs(result.upper_bound);
@@ -3531,9 +3556,15 @@ namespace tpp {
 			auto meets = [&](const Polygon &path, size_t i) {
 				return shapes && (*shapes)[i].general() ? path_meets_shape(path, (*shapes)[i]) : path_meets_region(path, input[i]);
 			};
+			auto meets_all = [&] {
+				for (size_t region = 0; region < input.size(); ++region) if (!meets(result.path, region)) return false;
+				return true;
+			};
 			bool changed = false;
+			for (size_t round = 0; round <= detour_rounds && !meets_all(); ++round)
 			for (size_t region = 0; region < input.size(); ++region) {
 				if (meets(result.path, region)) continue;
+				if (round == detour_rounds) { detour_from_vertex(region); changed = true; continue; }
 				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(std::isfinite(missing.position) ? missing.position : 0.0))), result.path.size() - 2);
 				const double rate = std::clamp(std::isfinite(missing.position) ? missing.position - double(segment) : 0.0, 0.0, 1.0);
@@ -3591,8 +3622,7 @@ namespace tpp {
 				result.path.insert(result.path.begin() + segment + 1, {point, goal, point});
 				changed = true;
 			}
-			for (size_t region = 0; region < input.size(); ++region)
-				if (!meets(result.path, region)) throw std::runtime_error("Strict certificate: a region is not met exactly.");
+			if (!meets_all()) throw std::runtime_error("Strict certificate: a region is not met exactly.");
 			if (!cycle && !(result.path.front() == start && result.path.back() == target))
 				throw std::runtime_error("Strict certificate: the path does not end at the endpoints.");
 			if (cycle && !(result.path.front() == result.path.back()))
