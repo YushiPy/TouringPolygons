@@ -204,9 +204,10 @@ Other runs:
   100 regions, the solver closed 209 in 30 s for 1e-3 and for 1e-6. All 209
   were verified for 1e-3 (90 have points or segments, six have optimum zero), and
   208 for 1e-6 with `--bits 44`; the proof of `84fl417` passed the 30 s limit.
-- *Not covered:* the 96 districts of São Paulo and the two largest maps, whose gap
-  of 1e-3 the solver did not close in the time given here, and 26 instances of
-  Birgin and Ertel for the same reason.
+- *Not covered:* the 96 districts of São Paulo, which the solver did not close to
+  1e-3 in about 16 minutes; the two largest maps, not tried because earlier runs of 60
+  and 30 minutes left gaps of 12% and 4%; and 26 instances of Birgin and Ertel,
+  not closed in 30 s.
 
 No bound of the solver was refuted. Two kinds of rejection happened on the way:
 
