@@ -32,6 +32,11 @@
 #include <omp.h>
 #include <queue>
 #include <stdexcept>
+#if defined(__unix__) || defined(__APPLE__)
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace {
 	using namespace tpp::unordered_detail;
@@ -221,7 +226,9 @@ namespace tpp {
 	// takes until every running worker has copied its stack at the top of its
 	// loop (nothing in hand), so the pool plus the copies hold every open node;
 	// each copy carries the smallest bound its worker pruned, which bounds the
-	// subtrees no longer open.
+	// subtrees no longer open. A worker that throws may have lost open nodes
+	// (in hand, in a copy, half donated): it calls fail(), and from then on no
+	// checkpoint of this run is written, so the last good file stays.
 	struct UnorderedSubtreeWork {
 		explicit UnorderedSubtreeWork(size_t count)
 			: active(count), local_bound(count), nodes(count), acked(count, 0), exited(count, 0),
@@ -235,12 +242,16 @@ namespace tpp {
 		// is handed over without a second copy of its nodes.
 		std::deque<Node> pool;
 		size_t active, waiting = 0;
-		bool finished = false, checkpointing = false;
+		bool finished = false, checkpointing = false, failed = false;
+		// Tests only (options.subtree_fault).
+		std::function<void(const char *, size_t)> fault;
+		void reach(const char *point, size_t worker) { if (fault) fault(point, worker); }
 		uint64_t epoch = 0;
 		std::atomic<uint64_t> epoch_signal{0};
 		std::atomic<double> pool_min{std::numeric_limits<double>::infinity()};
 		std::atomic<size_t> pool_size{0}, donations{0}, taken{0};
 		std::atomic<bool> hungry{false}, abort{false};
+		// Smallest open or pruned bound of each worker, for the progress reports.
 		std::vector<std::atomic<double>> local_bound;
 		std::vector<std::atomic<size_t>> nodes;
 		std::vector<uint64_t> acked;
@@ -258,7 +269,7 @@ namespace tpp {
 		// left (pool empty and every running worker waiting) or on a stop.
 		bool acquire(size_t worker, Node &out, double settled_bound, const std::function<bool()> &stop) {
 			std::unique_lock lock(mutex);
-			local_bound[worker].store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
+			local_bound[worker].store(settled_bound, std::memory_order_relaxed);
 			++waiting; refresh();
 			while (true) {
 				if (acked[worker] != epoch) {
@@ -268,7 +279,7 @@ namespace tpp {
 				if (!checkpointing && !pool.empty()) {
 					std::pop_heap(pool.begin(), pool.end(), Later{});
 					out = std::move(pool.back()); pool.pop_back();
-					local_bound[worker].store(out.bound, std::memory_order_relaxed);
+					local_bound[worker].store(std::min(out.bound, settled_bound), std::memory_order_relaxed);
 					--waiting; taken.fetch_add(1, std::memory_order_relaxed); refresh();
 					return true;
 				}
@@ -291,12 +302,23 @@ namespace tpp {
 			snapshots[worker] = std::move(stack); snapshot_settled[worker] = settled_bound;
 			acked[worker] = epoch; changed.notify_all();
 		}
+		// A worker threw. Allocates nothing, and keeps the worker's last
+		// published bound, which still covers the nodes it lost.
+		void fail(size_t worker) noexcept {
+			abort.store(true, std::memory_order_relaxed);
+			std::lock_guard lock(mutex);
+			failed = true;
+			if (!exited[worker]) { exited[worker] = 1; --active; }
+			refresh(); changed.notify_all();
+		}
 		// A worker's open nodes and pruned bounds when it returns (once).
 		void leave(size_t worker, std::deque<Node> open, double settled_bound) {
 			std::lock_guard lock(mutex);
 			if (exited[worker]) return;
-			exited[worker] = 1; leftovers[worker] = std::move(open); settled[worker] = settled_bound;
-			local_bound[worker].store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
+			double bound = settled_bound;
+			for (const auto &node : open) bound = std::min(bound, node.bound);
+			leftovers[worker] = std::move(open); settled[worker] = settled_bound; exited[worker] = 1;
+			local_bound[worker].store(bound, std::memory_order_relaxed);
 			--active; refresh(); changed.notify_all();
 		}
 		double lower_bound() const {
@@ -431,15 +453,19 @@ namespace {
                 Node node=std::move(stack.front());stack.pop_front();
                 bounds.erase({node.bound,node.serial});
                 sequence_bytes-=node.sequence.payload_bytes();payload_bytes-=payload(node);
+                work->reach("donate",worker);
                 work->donate(std::move(node));
             }
-            work->local_bound[worker].store(bounds.empty()?std::numeric_limits<double>::infinity():bounds.begin()->first,
+            work->local_bound[worker].store(bounds.empty()?settled_bound:std::min(settled_bound,bounds.begin()->first),
                 std::memory_order_relaxed);
             const auto epoch=work->epoch_signal.load(std::memory_order_acquire);
             if(epoch!=seen) {
+                work->reach("copy",worker);
                 std::vector<PackedSeed> copy;copy.reserve(stack.size());
                 for(const auto &node:stack)copy.emplace_back(node.bound,*node.sequence.packed_bytes());
+                work->reach("acknowledge",worker);
                 work->acknowledge(worker,std::move(copy),settled_bound);seen=epoch;
+                work->reach("acknowledged",worker);
             }
         }
         // Every open node, removed, with self-contained packed sequences. The
@@ -565,13 +591,27 @@ namespace {
     constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','2'};
     // Format 1 had no `settled` nor gaps: resuming one could overstate the bound.
     constexpr char checkpoint_magic_1[8]={'T','P','P','C','K','P','T','1'};
+    bool sync_to_disk(const std::string &path) {
+#if defined(__unix__)||defined(__APPLE__)
+        const int descriptor=::open(path.c_str(),O_RDONLY);
+        if(descriptor<0)return false;
+        // Some file systems do not support it (EINVAL): the rename is still atomic.
+        const bool synced=::fsync(descriptor)==0||errno==EINVAL||errno==ENOTSUP;
+        ::close(descriptor);
+        return synced;
+#else
+        (void)path;return true;
+#endif
+    }
     // Writes the header of `checkpoint` and then the `count` seeds that `each`
     // passes to its callback (bound and packed bytes), so that a large frontier
-    // is written from where it is, without a copy in memory.
+    // is written from where it is, without a copy in memory. The data reaches
+    // the disk under a temporary name and then replaces `file` with one rename:
+    // on any failure, `file` is still the previous checkpoint.
     template<class Each>
     void write_checkpoint(const std::string &file,const Checkpoint &checkpoint,uint64_t count,Each &&each) {
         const std::string temporary=file+".tmp";
-        {
+        try {
             std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
             if(!out)throw std::runtime_error("Cannot write the checkpoint "+temporary);
             auto put=[&](const auto &value){out.write(reinterpret_cast<const char *>(&value),sizeof(value));};
@@ -589,10 +629,17 @@ namespace {
                 ++written;
             });
             if(written!=count)throw std::logic_error("Checkpoint seed count mismatch.");
-            out.flush();
+            out.close();
             if(!out)throw std::runtime_error("Writing the checkpoint "+temporary+" failed.");
+            if(!sync_to_disk(temporary))throw std::runtime_error("Writing the checkpoint "+temporary+" to disk failed.");
+            std::filesystem::rename(temporary,file);
+        } catch(...) {
+            std::error_code ignored;std::filesystem::remove(temporary,ignored);
+            throw;
         }
-        std::filesystem::rename(temporary,file);
+        // The rename itself; without this a power loss may bring back the old file.
+        const auto folder=std::filesystem::path(file).parent_path();
+        sync_to_disk(folder.empty()?".":folder.string());
     }
     // Reads the header and path, passes them to `check` before any seed, and
     // then passes each seed (bound and packed bytes) to `seed`, so that a large
@@ -2440,6 +2487,7 @@ namespace tpp {
 			// A subtree being finished is already depth first; no dive leaves it.
 			diving = diving && !queue.finishing();
             const auto sequence_parent = node.sequence.restore(index_bytes);
+            if (subtree_worker) options.subtree_work->reach("expand", options.subtree_worker);
             // A seed may name pieces this thread has not decomposed yet.
             if (subtree_worker) for (auto e : node.sequence) if (e.piece != none) {
                 prepare_pieces(e.polygon);
@@ -2985,7 +3033,14 @@ namespace tpp {
             if (stop_search) break;
 		}
         queue.report(result);
-        if (subtree_worker) options.subtree_work->leave(options.subtree_worker, queue.release(), settled_bound);
+        if (subtree_worker) {
+            auto &work = *options.subtree_work;
+            work.reach("release", options.subtree_worker);
+            auto open = queue.release();
+            work.reach("leave", options.subtree_worker);
+            work.leave(options.subtree_worker, std::move(open), settled_bound);
+            work.reach("left", options.subtree_worker);
+        }
 		if (hand_off) {
 #ifdef __EMSCRIPTEN__
 			throw std::invalid_argument("Subtree threads require a native threaded build.");
@@ -2995,6 +3050,7 @@ namespace tpp {
 			const size_t threads = options.subtree_threads;
 			auto work = std::make_shared<UnorderedSubtreeWork>(threads);
 			work->pool = std::move(handed);
+			work->fault = options.subtree_fault;
 			std::make_heap(work->pool.begin(), work->pool.end(), Later{});
 			{ std::lock_guard lock(work->mutex); work->refresh(); }
 			result.subtree_threads = threads;
@@ -3015,16 +3071,17 @@ namespace tpp {
 			std::vector<std::exception_ptr> errors(threads);
 			// Writes every open node: the pool, and each running thread's stack
 			// once it has acknowledged (new takes wait meanwhile), or the nodes
-			// of a thread that has returned. Gives up on a thread busy for 60 s.
+			// of a thread that has returned. Gives up on a thread busy for 60 s,
+			// and for good once a thread has failed. The failure is tested after
+			// the last wait, and the lock is held from there to the rename: a
+			// thread that throws later did so after the state being written.
 			auto checkpoint = [&](bool final) {
+				work->reach("checkpoint", none);
 				Checkpoint saved;
 				saved.fingerprint = fingerprint; saved.regions = uint32_t(n); saved.cycle = uint8_t(cycle);
 				saved.index_bytes = uint8_t(index_bytes);
 				saved.absolute_gap = options.absolute_gap; saved.relative_gap = options.relative_gap;
 				saved.settled = settled_bound;
-				// Taken before the seeds: a better incumbent found meanwhile only
-				// prunes more, and the settled bounds of the workers cover that.
-				saved.path = shared.best_path();
 				{
 					std::unique_lock lock(work->mutex);
 					auto ready = [&] {
@@ -3036,13 +3093,22 @@ namespace tpp {
 						work->epoch_signal.store(work->epoch, std::memory_order_release);
 						work->changed.notify_all();
 						const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-						while (!ready()) {
+						while (!work->failed && !ready()) {
 							if (work->changed.wait_until(lock, deadline) == std::cv_status::timeout && !ready()) {
 								work->checkpointing = false; work->changed.notify_all();
 								return;
 							}
 						}
 					}
+					if (work->failed) {
+						work->checkpointing = false; work->changed.notify_all();
+						return;
+					}
+					// Taken after the copies: every incumbent that pruned a subtree
+					// counted in the settled bounds was published before its thread's
+					// copy. With an older tour, a resume could not close the gap: the
+					// subtrees that hold a better one are gone.
+					saved.path = shared.best_path();
 					// The seeds are written under the lock, straight from the pool,
 					// the leftovers and the snapshots: a copy of a frontier that
 					// fills its memory budget would not fit next to it.
@@ -3062,6 +3128,7 @@ namespace tpp {
 					try {
 						write_checkpoint(options.checkpoint_file, saved, count, [&](const auto &emit) {
 							for (const auto &node : work->pool) emit(node.bound, *node.sequence.packed_bytes());
+							work->reach("write", none);
 							for (size_t w = 0; w < threads; ++w) {
 								if (work->exited[w])
 									for (const auto &node : work->leftovers[w]) emit(node.bound, *node.sequence.packed_bytes());
@@ -3076,16 +3143,23 @@ namespace tpp {
 					work->checkpointing = false; work->changed.notify_all();
 				}
 				++result.checkpoint_writes;
+				work->reach("written", none);
 			};
 			{
 				std::vector<std::jthread> pool_threads;
 				pool_threads.reserve(threads);
+				// If this thread throws (a checkpoint that cannot be written, a
+				// thread that cannot start), the others stop before the join.
+				struct StopOnExit {
+					UnorderedSubtreeWork &work;
+					~StopOnExit() { work.abort.store(true, std::memory_order_relaxed); }
+				} stop_on_exit{*work};
 				for (size_t w = 0; w < threads; ++w) pool_threads.emplace_back([&, w] {
-					auto mine = local; mine.subtree_worker = w;
-					try { runs[w] = solve_normalized_unordered_tpp(start, target, input, mine, cycle, &shared, shapes); }
-					catch (...) { errors[w] = std::current_exception(); work->abort.store(true, std::memory_order_relaxed); }
-					// A no-op after a normal return; a thread that never took a seed leaves nothing open.
-					work->leave(w, {}, std::numeric_limits<double>::infinity());
+					// The search leaves its open nodes to `work` before it returns.
+					try {
+						auto mine = local; mine.subtree_worker = w;
+						runs[w] = solve_normalized_unordered_tpp(start, target, input, mine, cycle, &shared, shapes);
+					} catch (...) { errors[w] = std::current_exception(); work->fail(w); }
 				});
 				const bool reporting = options.progress && options.progress_interval_seconds > 0;
 				double next_progress = reporting ? elapsed() : std::numeric_limits<double>::infinity();
@@ -3094,7 +3168,8 @@ namespace tpp {
 				while (true) {
 					{
 						std::unique_lock lock(work->mutex);
-						work->changed.wait_for(lock, std::chrono::milliseconds(200), [&] { return work->active == 0; });
+						const double wait = std::clamp(next_checkpoint - elapsed(), 0.001, 0.2);
+						work->changed.wait_for(lock, std::chrono::duration<double>(wait), [&] { return work->active == 0; });
 						if (work->active == 0) break;
 					}
 					const double now = elapsed();

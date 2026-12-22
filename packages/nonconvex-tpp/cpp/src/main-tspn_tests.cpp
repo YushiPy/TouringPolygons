@@ -10,6 +10,9 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <new>
 #include <thread>
 #include <algorithm>
 #include <cmath>
@@ -863,6 +866,80 @@ void subtree_threads() {
     require(checkpoint_resumes>0,"Some capped searches resumed from their checkpoints");
     std::filesystem::remove_all(directory);
 }
+// A subtree thread that throws loses its open nodes. No checkpoint may be
+// written after that: the file stays the last good one, and resuming it closes
+// at the optimum. Faults are injected at every point where a thread holds
+// nodes that the shared state does not, in one and in two threads, and in the
+// middle of a checkpoint's own write.
+size_t fault_checks=0;
+std::string file_bytes(const std::string &file) {
+    std::ifstream in(file,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+}
+void failed_subtree_threads() {
+    const auto directory=std::filesystem::temp_directory_path()/
+        ("tpp-fault-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto file=(directory/"fault.ckpt").string();
+    std::mt19937 rng(91222);std::uniform_int_distribution<int> coord(0,30);
+    const std::vector<std::string> points={"expand","donate","copy","acknowledge","acknowledged","release","leave","left","write"};
+    std::map<std::string,size_t> injected;
+    for(size_t trial=0;trial<4;++trial) {
+        Polygons p;
+        for(size_t i=0;i<10;++i)p.push_back(box(coord(rng),coord(rng),1+rng()%3,1+rng()%2));
+        tpp::UnorderedTppSolveOptions exact;exact.max_frontier_bytes=0;exact.relative_gap=1e-9;
+        const auto reference=tpp::tpp_nonconvex_tspn_solve(p,exact);
+        require(reference.exact,"Fault injection: the reference closes");
+        // A poor initial tour, so that lost nodes would change the result.
+        Polygon poor;for(const auto &region:p)poor.push_back(region[0]);
+        poor.push_back(poor.front());
+        for(const auto &point:points)for(const size_t failures:{size_t(1),size_t(2)}) {
+            if(point=="write"&&failures>1)continue;
+            const bool leaving=point=="release"||point=="leave"||point=="left";
+            auto options=exact;options.max_frontier_bytes=1;options.subtree_threads=3;options.initial_path=poor;
+            options.cycle_lazy=options.lazy_oracles=true;
+            options.checkpoint_file=file;options.checkpoint_interval_seconds=1e-6;
+            if(leaving)options.max_calls=std::max<size_t>(20,reference.calls);
+            std::atomic<size_t> left_to_fail{failures},attempts{0};
+            std::atomic<bool> good{false},faulted{false};
+            bool late=false,wrote_late=false;std::string last;
+            options.subtree_fault=[&](const char *name,size_t) {
+                const std::string here=name;
+                if(here=="checkpoint") { late=faulted;attempts+=late; }
+                if(here=="written") { wrote_late|=late;last=file_bytes(file);good=true; }
+                if(here=="expand") {
+                    // Slow enough for some checkpoints, and after a fault the
+                    // surviving threads wait for the next attempt.
+                    std::this_thread::sleep_for(std::chrono::microseconds(300));
+                    for(int k=0;k<200&&faulted&&attempts<2;++k)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if(here==point&&good) {
+                    size_t count=left_to_fail;
+                    while(count&&!left_to_fail.compare_exchange_weak(count,count-1));
+                    if(count) { faulted=true;throw std::bad_alloc(); }
+                }
+            };
+            std::filesystem::remove(file);
+            bool failed=false;
+            try { tpp::tpp_nonconvex_tspn_solve(p,options); } catch(const std::bad_alloc &) { failed=true; }
+            require(failed==faulted,"Fault injection: the run reports the failed thread");
+            if(!failed)continue;
+            // A thread that throws after leaving its nodes lost none of them.
+            require(point=="left"||!wrote_late,"Fault injection: no checkpoint after a failed thread ("+point+")");
+            require(!last.empty()&&file_bytes(file)==last,"Fault injection: the last good checkpoint stays ("+point+")");
+            require(!std::filesystem::exists(file+".tmp"),"Fault injection: no partial checkpoint is left");
+            auto resume=options;resume.subtree_fault=nullptr;resume.initial_path.reset();resume.checkpoint_interval_seconds=600;
+            resume.max_calls=std::numeric_limits<size_t>::max();
+            const auto resumed=tpp::tpp_nonconvex_tspn_solve(p,resume);
+            require(resumed.checkpoint_resumed&&resumed.exact&&covered(resumed.path,p)
+                &&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound)
+                &&resumed.lower_bound<=reference.upper_bound,"Fault injection: the resumed search closes at the optimum ("+point+")");
+            ++injected[point];++fault_checks;
+        }
+    }
+    for(const auto &point:points)require(injected[point]>0,"Fault injection: no fault reached "+point);
+    std::filesystem::remove_all(directory);
+}
 // Holes and disconnected regions (docs/algorithms/tspn.md).
 using Regions=std::vector<tpp::TspnRegion>;
 double signed_area(const Polygon &ring) {
@@ -1119,6 +1196,7 @@ int main() {
     try {
         frontier_budget();
         subtree_threads();
+        failed_subtree_threads();
         memo_cycle_keys();
         cycle_relaxation_interruptions();
         cycle_proposal_bound_contract();
@@ -1177,6 +1255,6 @@ int main() {
         bool rejected=false;try {tpp::tpp_nonconvex_tspn_solve({box(0,0)},bad);}catch(const std::invalid_argument&){rejected=true;}
         require(rejected,"Open supplied tour rejected");
         std::cout<<"TSPN tests passed: "<<cases<<" exhaustive cases with 1 and 2 threads, "<<interrupted<<" interrupted searches, "
-                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap) and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
+                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap), "<<fault_checks<<" faults injected in subtree threads and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
     } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
 }
