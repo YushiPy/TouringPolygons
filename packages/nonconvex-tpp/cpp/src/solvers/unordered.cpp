@@ -2828,16 +2828,27 @@ namespace tpp {
 				// gap zero: its bound becomes the length of a tour that visits
 				// every region, at least the incumbent, so it is pruned.
 				if (!node.exact_solved && !limited()) {
-					node.exact_solved = node.refined;
+					const bool last = node.refined;
 					if(!solve(node, true)) { queue.push(std::move(node),sequence_parent);stop_search=true;break; }
+					node.exact_solved = last;
 					improve(node.path, "refinement", node_sequence);
 					queue.push(std::move(node),sequence_parent);
 					continue;
 				}
-				// An unresolved numerical oracle gap must remain in the global certificate.
-				queue.push(std::move(node),sequence_parent);
-				stop_search=true;
-				break;
+				if (!node.exact_solved) {
+					// A limit came before those calls: the node stays open.
+					queue.push(std::move(node),sequence_parent);
+					stop_search=true;
+					break;
+				}
+				// Solved with gap zero, and its bound is still below the cutoff:
+				// only the oracle's rounding separates it from its tour, already
+				// offered as the incumbent. The bound enters the global one like
+				// a pruned node's, the other open nodes are still searched, and
+				// the final gap decides.
+				settled_bound = std::min(settled_bound, node.bound);
+				++result.pruned_nodes; ++result.pruned_states; ++result.incumbent_prunes;
+				continue;
 			}
 			if (options.trace) trace_event({
 				.kind = "branch",
@@ -3321,6 +3332,79 @@ namespace tpp {
 		return result;
 	}
 
+	// A point well inside the common intersection of the regions, looked for
+	// among their convex pieces within `radius` of `near`: the pieces are
+	// clipped against each other in binary64, and the mean of the vertices of the
+	// largest intersection found is returned. A proposal only: the caller tests
+	// it exactly. Nothing is tried for large nonconvex inputs.
+	static std::optional<Vector2> common_interior_point(const std::vector<Polygon> &input, const std::vector<RegionShape> *shapes,
+			Vector2 near, double radius) {
+		constexpr size_t max_vertices = 2048, max_clips = 20000;
+		auto area2 = [](const Polygon &p) {
+			double area = 0;
+			for (size_t i = 1; i + 1 < p.size(); ++i) area += (p[i] - p[0]).cross(p[i + 1] - p[0]);
+			return area;
+		};
+		size_t vertices = 0;
+		std::vector<std::vector<Polygon>> regions;
+		for (size_t i = 0; i < input.size(); ++i) {
+			std::vector<Polygon> pieces;
+			if (!(shapes && (*shapes)[i].general()) && counterclockwise_convex(input[i])) pieces = {convex_hull(input[i])};
+			else {
+				RegionShape shape;
+				if (shapes && (*shapes)[i].general()) shape = (*shapes)[i];
+				else { shape.components = {input[i]}; shape.holes.resize(1); }
+				for (size_t c = 0; c < shape.components.size(); ++c) {
+					vertices += shape.components[c].size();
+					for (const auto &hole : shape.holes[c]) vertices += hole.size();
+					if (area2(shape.components[c]) < 0) std::reverse(shape.components[c].begin(), shape.components[c].end());
+				}
+				if (vertices > max_vertices) return {};
+				try { pieces = region_convex_pieces(shape); } catch (const std::exception &) { return {}; }
+			}
+			// Only an intersection with an area has an interior.
+			std::erase_if(pieces, [&](const Polygon &piece) {
+				return piece.size() < 3 || !(contact(Polygon{near, near}, piece, 0).distance <= radius);
+			});
+			if (pieces.empty()) return {};
+			regions.push_back(std::move(pieces));
+		}
+		auto clip = [](Polygon p, const Polygon &by) {
+			for (size_t j = 0; j < by.size() && !p.empty(); ++j) {
+				const Vector2 a = by[j], e = by[(j + 1) % by.size()] - a;
+				Polygon kept;
+				for (size_t i = 0; i < p.size(); ++i) {
+					const Vector2 u = p[i], v = p[(i + 1) % p.size()];
+					const double su = e.cross(u - a), sv = e.cross(v - a);
+					if (su >= 0) kept.push_back(u);
+					if ((su > 0 && sv < 0) || (su < 0 && sv > 0)) kept.push_back(u + (v - u) * (su / (su - sv)));
+				}
+				p = std::move(kept);
+			}
+			return p;
+		};
+		size_t clips = 0;
+		double largest = 0;
+		std::optional<Vector2> best;
+		auto search = [&](auto &&self, size_t i, const Polygon &common) -> void {
+			const double area = area2(common);
+			if (!(area > largest)) return;
+			if (i == regions.size()) {
+				largest = area;
+				Vector2 mean{0, 0};
+				for (auto v : common) mean += (v - common[0]) / double(common.size());
+				best = common[0] + mean;
+				return;
+			}
+			for (const auto &piece : regions[i]) {
+				if (++clips > max_clips) return;
+				self(self, i + 1, clip(common, piece));
+			}
+		};
+		for (const auto &piece : regions[0]) search(search, 1, piece);
+		return best;
+	}
+
 	static UnorderedTppSolveResult solve_unordered(
 		const Vector2 &start, const Vector2 &target, const std::vector<Polygon> &input,
 		const UnorderedTppSolveOptions &options, bool cycle, PortfolioControl *control = nullptr,
@@ -3477,9 +3561,9 @@ namespace tpp {
 				if(std::isfinite(event.length) && event.path.size()>=2)event.length=path_length(event.path);
 			}
 		}
-		auto covered = [&](const Polygon &path) {
+		auto covered_within = [&](const Polygon &path, double tolerance) {
 			for (size_t i = 0; i < input.size(); ++i)
-				if (!(input_contact(path, i, options.feasibility_tolerance).distance <= options.feasibility_tolerance)) return false;
+				if (!(input_contact(path, i, tolerance).distance <= tolerance)) return false;
 			return true;
 		};
 		// A detour from the middle of a segment splits it at a rounded point, and
@@ -3499,17 +3583,27 @@ namespace tpp {
 					if (squared < best) { best = squared; from = i; to = v; }
 				}
 			};
-			if (shapes && (*shapes)[region].general()) for (const auto &component : (*shapes)[region].components) consider(component);
-			else consider(input[region]);
+			if (shapes && (*shapes)[region].general()) {
+				for (const auto &component : (*shapes)[region].components) consider(component);
+				for (const auto &holes : (*shapes)[region].holes) for (const auto &hole : holes) consider(hole);
+			} else consider(input[region]);
 			const Vector2 vertex = result.path[from];
 			result.path.insert(result.path.begin() + from + 1, {to, vertex});
 		};
+		auto covered = [&](const Polygon &path) { return covered_within(path, options.feasibility_tolerance); };
+		// The coordinates themselves are rounded, so no path can be asked to
+		// meet a region closer than that; from about 1e8 it exceeds 1e-8.
+		const double reach = std::max({divisor, std::abs(minimum.x), std::abs(minimum.y), std::abs(maximum.x), std::abs(maximum.y)});
+		const double floored_tolerance = std::max(options.feasibility_tolerance, numerical_floor * reach);
 		if (!covered(result.path)) {
-			for (size_t round = 0; round <= detour_rounds && !covered(result.path); ++round)
+			// The strict certificate below repairs what the first round leaves, exactly.
+			const size_t rounds = options.strict_certificate ? 0 : detour_rounds;
+			for (size_t round = 0; round <= rounds && (round == 0 || !covered_within(result.path, floored_tolerance)); ++round)
 			for (size_t region = 0; region < input.size(); ++region) {
 				const auto &polygon = input[region];
-				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
-				if (missing.distance <= options.feasibility_tolerance) continue;
+				const double tolerance = round ? floored_tolerance : options.feasibility_tolerance;
+				const auto missing = input_contact(result.path, region, tolerance);
+				if (missing.distance <= tolerance) continue;
 				if (round == detour_rounds) { detour_from_vertex(region); continue; }
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(missing.position))), result.path.size() - 2);
 				const double rate = std::clamp(missing.position - segment, 0.0, 1.0);
@@ -3531,8 +3625,7 @@ namespace tpp {
 				}
 				result.path.insert(result.path.begin() + segment + 1, {point, nearest, point});
 			}
-			// The strict certificate below repairs whatever is left, exactly.
-			if (!options.strict_certificate && !covered(result.path)) throw std::runtime_error("Failed to restore a normalized feasible path.");
+			if (!options.strict_certificate && !covered_within(result.path, floored_tolerance)) throw std::runtime_error("Failed to restore a normalized feasible path.");
 			result.upper_bound = path_length(result.path);
 			result.lower_bound = std::min(result.lower_bound, result.upper_bound);
 			const double gap = options.absolute_gap + options.relative_gap * std::abs(result.upper_bound);
@@ -3579,6 +3672,7 @@ namespace tpp {
 				if (shapes && (*shapes)[region].general()) {
 					vertex = (*shapes)[region].components.front().front();
 					for (const auto &component : (*shapes)[region].components) consider(component);
+					for (const auto &holes : (*shapes)[region].holes) for (const auto &hole : holes) consider(hole);
 				} else consider(input[region]);
 				// The edge of the region closest to P: a short step across it, on
 				// either side, crosses it (the exact test decides which side).
@@ -3600,23 +3694,35 @@ namespace tpp {
 						for (const auto &hole : shape.holes[c]) closest_edge(hole);
 					}
 				} else closest_edge(input[region]);
+				// The computed closest point, or a first perpendicular step of
+				// twice its distance (at least the rounding of P), is taken when
+				// it works. Otherwise the cheapest candidate wins. The vertex
+				// always works, so no step longer than its distance is tried: at
+				// a convex vertex the perpendicular steps can miss until they
+				// cross a far edge.
 				Vector2 goal = vertex;
+				double cost = vertex.distance_to(point);
 				bool found = meets(Polygon{point, nearest}, region);
 				if (found) goal = nearest;
+				bool at_once = found;
 				const Vector2 along = edge_b - edge_a;
 				if (!found && along.length_squared() > 0) {
 					const double norm = along.length();
 					const Vector2 normal{-along.y / norm, along.x / norm};
 					const double scale = std::max({std::abs(point.x), std::abs(point.y), norm});
 					double step = std::max(2 * (std::isfinite(edge_distance) ? edge_distance : 0.0), scale * 0x1p-50);
-					for (int k = 0; k < 64 && !found && step <= 2 * norm; ++k, step *= 2)
+					for (int k = 0; k < 64 && !found && step <= 2 * norm && (k == 0 || step < cost); ++k, step *= 2)
 						for (double side : {1.0, -1.0}) {
 							const Vector2 candidate = point + normal * (side * step);
-							if (meets(Polygon{point, candidate}, region)) { goal = candidate; found = true; break; }
+							if (meets(Polygon{point, candidate}, region)) {
+								goal = candidate; cost = step; found = true; at_once = k == 0;
+								break;
+							}
 						}
 				}
-				if (!found) for (double t = 0x1p-48; t < 1; t *= 16) {
+				if (!at_once) for (double t = 0x1p-48; t < 1; t *= 16) {
 					const Vector2 candidate = nearest + (vertex - nearest) * t;
+					if (!(candidate.distance_to(point) < cost)) break;
 					if (meets(Polygon{point, candidate}, region)) { goal = candidate; break; }
 				}
 				result.path.insert(result.path.begin() + segment + 1, {point, goal, point});
@@ -3629,17 +3735,30 @@ namespace tpp {
 				throw std::runtime_error("Strict certificate: the tour is not closed.");
 			// Length rounded upward: each computed segment length is within a
 			// relative 4 eps of the exact one (two subtractions, two squares, a
-			// sum and a square root), and every addition is followed by one step up.
+			// sum and a square root), and every addition is followed by one step
+			// up. A segment whose squares would leave the normal range is
+			// measured after an exact scaling by a power of two; scaling back
+			// rounds only in the subnormal range, by less than one step.
 			const double up = std::numeric_limits<double>::infinity(), eps = std::numeric_limits<double>::epsilon();
 			double length = 0;
+			auto length_above = [&](Vector2 d) {
+				const double largest = std::max(std::abs(d.x), std::abs(d.y));
+				int shift = 0;
+				if (!(largest >= 0x1p-500 && largest <= 0x1p500) && std::isfinite(largest)) {
+					shift = std::ilogb(largest);
+					d = {std::ldexp(d.x, -shift), std::ldexp(d.y, -shift)};
+				}
+				const double piece = std::nextafter(std::sqrt(d.x * d.x + d.y * d.y) * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up);
+				return shift ? std::nextafter(std::ldexp(piece, shift), up) : piece;
+			};
 			for (size_t i = 0; i + 1 < result.path.size(); ++i) {
 				const Vector2 d = result.path[i + 1] - result.path[i];
 				// Equal points (the only case with d exactly zero) add nothing:
 				// a zero optimum, as for two touching regions, stays exactly zero.
 				if (d.x == 0 && d.y == 0) continue;
-				const double piece = std::sqrt(d.x * d.x + d.y * d.y);
-				length = std::nextafter(length + std::nextafter(piece * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up), up);
+				length = std::nextafter(length + length_above(d), up);
 			}
+			if (!std::isfinite(length)) throw std::overflow_error("The length of the tour exceeds the largest binary64 number.");
 			// A zero lower bound with a tiny positive tour: when one point lies
 			// exactly in every region, the one-point tour has length zero. The
 			// candidates are the tour's points and the region vertices nearest to
@@ -3657,6 +3776,10 @@ namespace tpp {
 					if (shapes && (*shapes)[region].general())
 						for (const auto &component : (*shapes)[region].components) add_nearest(component);
 					else add_nearest(input[region]);
+				// Regions that share an area: a point inside it (the vertices above
+				// can all miss by rounding).
+				if (length <= 1e-9 * divisor)
+					if (const auto inner = common_interior_point(input, shapes, origin, 4 * length)) candidates.push_back(*inner);
 				for (auto point : candidates) {
 					const Polygon single{point, point};
 					bool all = true;
