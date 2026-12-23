@@ -54,7 +54,7 @@ A de [`tspn-cell-bound-2026-12-22`](#tspn-cell-bound-2026-12-22); limites
 certificados conferidos pelo verificador independente
 `cell_bound_check.py` (coordenadas do arquivo como racionais); medições com
 Gurobi só como exploração, sem certificado. Mac M4 Pro, até 3 núcleos,
-máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md#6-toward-an-exact-method-on-99d493-2026-1222/23)).
+máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md), Seção 6).
 
 **Resultado.**
 - **Verificador:** aceita 93,70% do melhor tour em 99d493 (gap certificado
