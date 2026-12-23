@@ -47,6 +47,38 @@ algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
 
+## tspn-cell-exact-2026-12-23
+
+**Pergunta.** O PL de células vira um método exato em 99d493? **Formulação.**
+A de [`tspn-cell-bound-2026-12-22`](#tspn-cell-bound-2026-12-22); limites
+certificados conferidos pelo verificador independente
+`cell_bound_check.py` (coordenadas do arquivo como racionais); medições com
+Gurobi só como exploração, sem certificado. Mac M4 Pro, até 3 núcleos,
+máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md#6-toward-an-exact-method-on-99d493-2026-1222/23)).
+
+**Resultado.**
+- **Verificador:** aceita 93,70% do melhor tour em 99d493 (gap certificado
+  6,30%; 3.221 células, 12.914 pares avaliados exatamente).
+- **Eliminação por custo reduzido a 6,3%:** sobrevivem todas as células, 77%
+  dos pares de células e 3.713 de 4.851 pares de regiões.
+- **Inteiro nas mesmas células (Gurobi):** +1,1 a +1,4 ponto sobre o PL;
+  refinar as células do ótimo inteiro e repetir chega a 92,85% em 52 min,
+  abaixo do PL refinado (93,70% em 4 min).
+- **Ramificação na raiz:** espacial +0,00 a +0,05 ponto e por adjacência
+  +0,004 a +0,20 ponto por ramificação; nada perto dos 6,3 pontos.
+- **GCS nas células** (modelo exato): +6,4 pontos sobre o PL com uma célula
+  por aresta, +1,6 com 893 células.
+- **Teto dos híbridos:** mesmo na ordem do melhor tour, as 3.221 células dão
+  97,68%, então o PL não poda ordens parciais do B&B.
+- **80rd400:** 70–85% conforme a variante, contra 95,41% do B&B.
+
+**Leitura.** Tudo para na visita repartida: cortes, ramificação e o modelo
+exato ganham décimos de ponto, e o refinamento satura perto de 93,8%. O
+próximo passo seria uma formulação de 2-caminhos.
+
+**Limitações.** Medições de uma execução, com a máquina carregada por outros
+processos; números do Gurobi não certificados.
+
 ## tspn-cell-bound-2026-12-22
 
 **Pergunta.** Há limite inferior global bem mais forte que o do nosso B&B nas

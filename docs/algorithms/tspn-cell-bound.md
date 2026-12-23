@@ -144,15 +144,73 @@ saturates near 93.7% on 99d493 and 84.7% on 80rd400. Node-level GSECs
 `x(delta(S)) >= 2 y_v` (S avoids a region) were violated in every round on
 80rd400 but did not move the objective in 39 rounds (dual degeneracy); dropped.
 
-## 6. Next steps
+## 6. Toward an exact method on 99d493 (2026-12-22/23)
 
-1. Use the cell LP where it is strong: a valid global bound for 99d493 now;
-   for a certificate it must become a node bound. Branching on region
-   adjacencies (x on the region graph) instead of insertion makes the LP the
-   natural node bound; fixed chains of regions can then be priced exactly with
-   the convex path oracle between end cells.
-2. Kill the doubled walk: branch on cell subsets of the most split region
-   (left/right halves), or derive GTSP comb/clique families for it; on the
-   instances with large regions nothing else here comes close to the B&B.
+**Independent check.** `cell_bound_check.py` reads the instance file itself
+(coordinates as written, decimal strings read as rationals), checks that
+every polygon is simple, the no-interior-tour condition, that the dyadic cells
+cover every edge and point, the dual signs, and recomputes the Lagrangian value
+in integers on the grid 2^-30: distances are bounding-box lower bounds in
+binary64 rounded down at every operation, replaced by exact rational distances
+with an integer square root wherever the reduced cost would otherwise be
+negative. It imports nothing from the producer. On 99d493 (3,221 cells,
+2,858 link rows, 30 subtour rows, 12,914 pairs evaluated exactly) it accepts
+**93.70% of the best tour, a certified gap of 6.30%**.
+
+**Measurements** (99d493, % of the best tour; Gurobi results are not
+certified and serve only to measure what an exact branch and cut on the same
+cells could reach):
+
+| what | result |
+|---|---|
+| Reduced-cost elimination at 6.3% | 3,221/3,221 cells, 3.94 M/5.11 M cell pairs and 3,713/4,851 region pairs survive |
+| Cut families at the root (893 cells) | all 91.09; without link rows 81.01; without subtour rows 89.00; neither 72.41 |
+| Node-level subtour cuts x(δ(S)) ≥ 2y_v | violated every round, objective unchanged (80rd400, 39 rounds) |
+| Integer optimum on fixed cells (Gurobi) | one cell per edge: LP 83.94, IP 85.28 (182 s); 451 cells: LP 87.58, IP 88.72 |
+| Refine the IP's cells and re-solve (Behdani–Smith loop, 900 s per IP) | 85.28, 88.72, 90.80, 91.60, 92.32, 92.85 at 375–755 cells, 52 min; the IP stops closing from the third round |
+| GCS consistency on cells (exact MISOCP's relaxation) | one cell per edge: 90.32 (LP 83.94, 3 min); 893 cells: 92.65 (LP 91.09, 28 min) |
+| Fixed-order cell bound at the best tour's order (cap of any node LP on these cells) | 88.10 (375 cells), 94.78 (893), 97.68 (3,221) |
+| Spatial branching (which half of a region holds the visit), min of the two children | 893 cells: +0.004 to +0.046 points, 7 s; 3,221 cells: +0.000 to +0.027, ~100 s |
+| Adjacency branching (forbid / force a region pair) | 893 cells: +0.075 to +0.196 points, 7 s; 3,221 cells: +0.004 to +0.071, ~105 s |
+
+**GCS on cells is an exact model.** Give every cell a contact
+`z_v = y_v a_v + t_v (b_v - a_v)`, `0 <= t_v <= y_v`, and every cell pair an
+edge copy `p_e^v = x_e a_v + s_e^v (b_v - a_v)` with
+`0 <= t_v - s_e^v <= y_v - x_e` and length `>= |p_e^v - p_e^w|`. For integral
+x and y both copies at a visited cell equal its contact, so the mixed-integer
+conic program is the TSPN itself for any cover of the boundaries by segments
+(one cell per edge suffices). Its relaxation removes most of the
+discretization loss on coarse cells (+6.4 points) but little on fine cells
+(+1.6), because the remaining weakness, the split visit (Section 5), is common
+to both.
+
+**Where it stops.** The root LP saturates near 93.7% and refining it further
+gains hundredths of a point per thousand cells (below). Every remaining tool
+gains far less than the 6.3 points needed: an exact integer solve over fixed
+cells adds 1.1–1.4 points; a branching adds at most 0.2 points at 893 cells
+and 0.07 at 3,221, so a tree that closes the gap would need tens of levels of
+complete binary branching; and even at the optimal order the cell bound of
+3,221 root-refined cells is 2.3% below the tour, so the LP cannot prune
+partial orders of the existing B&B either (hybrid (a)). With the incumbent,
+elimination removes nothing useful at 6.3%; forbidding insertions (hybrid (b))
+is valid only at leaves, since a node's adjacencies can still be separated by
+later insertions, and needs elimination to work first. Pair or triple bounds
+of the B&B as cuts (hybrid (c)) need 2-path variables (n^3 ~ 10^6) and were not
+tried.
+
+**80rd400** (B&B 95.41%): one cell per edge LP 68.95, IP 70.20; GCS 74.83;
+two Behdani–Smith rounds 78.40 and 80.69 (IP time limit); refined cell LP
+84.7. None is competitive there.
+
+## 7. Next steps
+
+1. The split visit is the obstacle for every relaxation tried. A formulation
+   whose variables are 2-paths (the region visited between two neighbours,
+   with an exact convex cost) would cut it off; its size and pricing are the
+   open question.
+2. GCS on cells is exact; a branch and bound over it with column generation
+   (pricing a cell pair is a two-variable convex problem) would avoid both
+   the discretization and the edge count, but its root is no stronger than
+   the cell LP on fine cells.
 3. Reduced-cost elimination of region pairs against the incumbent needs a
    bound within a few percent of the tour; only 99d493 is near that.
