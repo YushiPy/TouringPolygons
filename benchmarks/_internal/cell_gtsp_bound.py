@@ -198,9 +198,11 @@ def no_interior_tour(regions):
 class CellLP:
 	"""min d.x  s.t.  x(delta(v)) = 2 y_v,  y(C_k) = 1,  x(v:C_k) <= y_v,  x(delta(union of clusters)) >= 2,  0 <= x, y <= 1."""
 
-	def __init__(self, cells, clusters, margin):
+	def __init__(self, cells, clusters, margin, link_cuts=True, subtour_cuts=True):
+		"""`link_cuts` and `subtour_cuts` switch off a lazy family, for ablations only (both rows stay valid)."""
 		import highspy
 
+		self.link_cuts, self.subtour_cuts = link_cuts, subtour_cuts
 		self.cells, self.clus = cells, clusters
 		self.N, self.n = len(cells), int(clusters.max()) + 1
 		self.margin = margin
@@ -332,7 +334,7 @@ class CellLP:
 			load[(v, b)] = load.get((v, b), 0.0) + value
 			load[(w, a)] = load.get((w, a), 0.0) + value
 		added = 0
-		for (v, k), value in load.items():
+		for (v, k), value in load.items() if self.link_cuts else ():
 			if value > y[v] + eps and (v, k) not in self.links:
 				cols = [v] + [self.N + j for j in self.inc.get((v, k), [])]
 				self.h.addRow(
@@ -353,7 +355,7 @@ class CellLP:
 			else:
 				graph.add_edge(a, b, capacity=value)
 		seen = set()
-		for t in range(1, self.n):
+		for t in range(1, self.n) if self.subtour_cuts else ():
 			cut, (_, side) = nx.minimum_cut(graph, 0, t)
 			if cut < 2 - eps:
 				member = np.zeros(self.n, bool)
