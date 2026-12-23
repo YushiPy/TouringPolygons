@@ -58,7 +58,9 @@ máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md), Seçã
 
 **Resultado.**
 - **Verificador:** aceita 93,70% do melhor tour em 99d493 (gap certificado
-  6,30%; 3.221 células, 12.914 pares avaliados exatamente).
+  6,30%; 3.221 células, 12.914 pares avaliados exatamente) e, refinando até
+  4.639 células, **93,84% (gap 6,16%)**; as últimas dez rodadas somaram 0,08
+  ponto.
 - **Eliminação por custo reduzido a 6,3%:** sobrevivem todas as células, 77%
   dos pares de células e 3.713 de 4.851 pares de regiões.
 - **Inteiro nas mesmas células (Gurobi):** +1,1 a +1,4 ponto sobre o PL;

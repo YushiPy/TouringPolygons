@@ -155,7 +155,10 @@ binary64 rounded down at every operation, replaced by exact rational distances
 with an integer square root wherever the reduced cost would otherwise be
 negative. It imports nothing from the producer. On 99d493 (3,221 cells,
 2,858 link rows, 30 subtour rows, 12,914 pairs evaluated exactly) it accepts
-**93.70% of the best tour, a certified gap of 6.30%**.
+**93.70% of the best tour, a certified gap of 6.30%**. Refining further, to
+4,639 cells (31 rounds, 22 min), it accepts **93.84%, gap 6.16%** (23,885 pairs
+exact, 4,290 link rows, 33 subtour rows); the last ten rounds added 0.08
+points.
 
 **Measurements** (99d493, % of the best tour; Gurobi results are not
 certified and serve only to measure what an exact branch and cut on the same
