@@ -47,6 +47,74 @@ algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
 
+## tspn-cell-exact-2026-12-23
+
+**Pergunta.** O PL de células vira um método exato em 99d493? **Formulação.**
+A de [`tspn-cell-bound-2026-12-22`](#tspn-cell-bound-2026-12-22); limites
+certificados conferidos pelo verificador independente
+`cell_bound_check.py` (coordenadas do arquivo como racionais); medições com
+Gurobi só como exploração, sem certificado. Mac M4 Pro, até 3 núcleos,
+máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md), Seção 6).
+
+**Resultado.**
+- **Verificador:** aceita 93,70% do melhor tour em 99d493 (gap certificado
+  6,30%; 3.221 células, 12.914 pares avaliados exatamente) e, refinando até
+  4.639 células, **93,84% (gap 6,16%)**; as últimas dez rodadas somaram 0,08
+  ponto.
+- **Eliminação por custo reduzido a 6,3%:** sobrevivem todas as células, 77%
+  dos pares de células e 3.713 de 4.851 pares de regiões.
+- **Inteiro nas mesmas células (Gurobi):** +1,1 a +1,4 ponto sobre o PL;
+  refinar as células do ótimo inteiro e repetir chega a 92,85% em 52 min,
+  abaixo do PL refinado (93,70% em 4 min).
+- **Ramificação na raiz:** espacial +0,00 a +0,05 ponto e por adjacência
+  +0,004 a +0,20 ponto por ramificação; nada perto dos 6,3 pontos.
+- **GCS nas células** (modelo exato): +6,4 pontos sobre o PL com uma célula
+  por aresta, +1,6 com 893 células.
+- **Teto dos híbridos:** mesmo na ordem do melhor tour, as 3.221 células dão
+  97,68%, então o PL não poda ordens parciais do B&B.
+- **80rd400:** 70–85% conforme a variante, contra 95,41% do B&B.
+
+**Leitura.** Tudo para na visita repartida: cortes, ramificação e o modelo
+exato ganham décimos de ponto, e o refinamento satura perto de 93,8%. O
+próximo passo seria uma formulação de 2-caminhos.
+
+**Limitações.** Medições de uma execução, com a máquina carregada por outros
+processos; números do Gurobi não certificados.
+
+## tspn-cell-bound-2026-12-22
+
+**Pergunta.** Há limite inferior global bem mais forte que o do nosso B&B nas
+seis instâncias da Paula ainda abertas? **Formulação.** TSPN de ciclo livre,
+regiões como nos arquivos. Três relaxações
+([nota](../../docs/algorithms/tspn-cell-bound.md)): multiplicadores vetoriais
+nos pontos de entrada e saída, a relaxação GCS (Marcucci) nos fechos e um PL de
+TSP generalizado sobre células da fronteira, refinadas onde o PL visita.
+Protótipo em Python/HiGHS, uma thread, Mac M4 Pro; percentuais do melhor tour
+de `paula-long-693aa22`.
+
+**Resultado.**
+- **Multiplicadores vetoriais:** provado que não passam do TSP nas distâncias
+  entre fechos (`c_ij + c_ji <= 2 d_ij` para todo multiplicador), logo do
+  Held–Karp de 81% em 99d493.
+- **GCS nos fechos:** 90,2% em 99d493 e 79,1% em 80rd400.
+- **PL de células, certificado** (duais arredondados, avaliação exata onde
+  importa): 99d493 **93,69%** em 254 s com
+  3.157 células; o gap certificado cai de 14,63% para **6,31%**.
+- **PL de células nas outras abertas** (valor do PL, não certificado): 80rd400
+  84,7%, 89pcb442 82,5%, 100pr1002 78,7%, 100rat783 71,8%, 100pcb1173 64,8%,
+  todos abaixo do nosso B&B (91,6–95,4%).
+- **Validação:** em 9 instâncias com ótimo certificado o limite certificado
+  ficou entre 46,6% e 98,9% do ótimo, nunca acima.
+
+**Leitura.** O PL de células vale onde as regiões são pequenas perto do
+espaçamento (99d493); nas regiões grandes e sobrepostas o PL paga meio passeio
+que visita cada região duas vezes, e refinar não ajuda. Nenhuma instância fecha;
+o próximo passo é usá-lo como limite de nó com ramificação em adjacências.
+
+**Limitações.** Uma execução por instância; só 99d493 tem limite certificado;
+GCS e multiplicadores medidos só em 99d493 e 80rd400. O certificado usa uma
+margem a priori para o binary64 das distâncias (argumento na nota).
+
 ## paper1-dantzig-9d8a4d5-2026-12-11
 
 **Pergunta.** Todos os números do artigo 1 (CTPP) e do suplemento numa só
