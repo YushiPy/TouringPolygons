@@ -239,6 +239,9 @@ upper bounds higher by at most a relative 1.3e-14 and lower bounds lower by at
 most 2.5e-14. It costs a median of 0.065 ms per instance (90th percentile
 1.9 ms), within the timing noise of the machine.
 
+An independent program can check the resulting interval from a proof file; see
+[`tspn-proof-verifier.md`](tspn-proof-verifier.md).
+
 ## Cooperative search portfolio
 
 Set `options.portfolio=true` or use `tpp-unordered --cycle --portfolio` for two
@@ -898,6 +901,12 @@ Open, in order of expected value:
 8. **Measurements.** Repeat on an idle machine (dantzig, one process,
    repetitions) and run the full 558-case path corpus once with this binary
    (the identity checks covered 40 cases).
+
+**2026-12-22.** Vector multipliers on entry/exit points cannot beat the TSP
+on hull distances (proof), and a generalized-TSP LP over boundary cells gives a
+certified global bound of 93.69% of the best tour on 99d493 (B&B: 85.37%), but
+is weaker than the B&B on the other five open instances; see
+[`tspn-cell-bound.md`](tspn-cell-bound.md).
 
 ## Use and validation
 

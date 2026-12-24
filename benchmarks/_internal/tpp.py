@@ -443,6 +443,8 @@ GROUPS: dict[str, dict[str, Command]] = {
 		"tspn-benchmark": Command("ARGS...", "Compare TSPN B&B against the Fekete SOCP B&B.", module("tspn_benchmark")),
 		"convert-fekete": Command("ARGS...", "Convert the pinned Fekete instance archive.", module("convert_instances")),
 		"convert-tspn": Command("ARGS...", "Convert native TSPN result instances.", module("convert_tspn_native_instances")),
+		"tspn-proof": Command("FILE... [--eps E] [--prove-seconds S]", "Prove L <= OPT <= U for TSPN instances and check the proofs with the independent verifier.",
+			module("tspn_proof")),
 		"verify-socp": Command("ARGS...", "Independently verify small endpoint TPP cases.", module("verify_socp")),
 	},
 	"Background jobs and other machines": {

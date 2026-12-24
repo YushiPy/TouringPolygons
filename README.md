@@ -40,6 +40,11 @@ tpp_geometry -> tpp_convex -> optimal_convex_partition -> tpp_nonconvex
 - `tpp_nonconvex`: fixed order with convex decomposition, and the free-order
   branch and bound for the TPP and the TSPN.
 
+`packages/tspn-verifier` is a small standalone program, without any code of the
+solvers, that checks a proof of `L <= OPT <= U` for a TSPN instance in exact
+arithmetic
+([`docs/algorithms/tspn-proof-verifier.md`](docs/algorithms/tspn-proof-verifier.md)).
+
 `packages/steiner-convex-partition` is a standalone research package, linked
 by no solver: Chazelle and Dobkin's minimum convex decomposition with Steiner
 points
