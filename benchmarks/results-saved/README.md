@@ -47,6 +47,36 @@ algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
 
+## paper2-dantzig-101a855-2026-12-24
+
+**Pergunta.** Todos os experimentos do artigo 2 (B&B para o TSPN com vizinhanças poligonais) numa só revisão e numa só máquina.
+
+**Formulação.** `python3 benchmarks/tpp.py paper2-experiments --profile tspn` na dantzig (12th Gen Intel(R) Core(TM) i9-12900K), commit 101a855 (tag `tspn-paper`), 8 processos fixados nos núcleos de desempenho; c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, GMP 6.3.0, Gurobi 13.0.3 (réplica), Fekete et al. `5cd8450` com Gurobi 12.0.0. TSPN de ciclo fechado, ordem livre, sem ponto fixo. O nosso: certificado estrito, `U <= (1 + eps) L` com limites provados, eps = 1e-3 (o 0,1% de Fekete et al.) e 1e-6 na coleção de Birgin e Ertel e em São Paulo; todo tour validado de forma independente (tolerância 1e-07).
+
+**Resultados.**
+- Corpus de Fekete et al. (558): o nosso (C, 1 thread) certifica 558 (long: 1, r300: 557); tours válidos 1676 de 1676.
+- Fekete A: resolve em todas as repetições 545 em 300 s e 550 contando 900 s; tours válidos 453 de 1687; razão de tempo sobre o nosso 16× (média geométrica, 545 instâncias).
+- Fekete B: resolve em todas as repetições 530 em 300 s e 545 contando 900 s; tours válidos 457 de 1702; razão de tempo sobre o nosso 46× (média geométrica, 530 instâncias).
+- Instâncias com buracos: ours-filled certifica 52 de 52; ours-kept certifica 52 de 52; B certifica 44 de 52.
+- Birgin e Ertel (235): o nosso certifica 209 em até 60 s e 214 em até 300 s (todas as repetições); Fekete B roda 129 (só polígonos) e fecha 113.
+- As mesmas 129 com eps = 1e-3 nos dois métodos (o nosso rodado de novo em 24/12, mesmo binário e protocolo, 3 repetições): o nosso certifica 119 em 60 s e 120 em 300 s, Fekete B 108 e 113; razão de tempo 24,3× (média geométrica, 113 instâncias). Seis das nossas têm ótimo zero, caso em que o código dele termina com exceção. Esta é a comparação do artigo.
+- Abertas, ILS + B&B de até 24 h: 15 de 21 certificadas; gap mediano 9.9999762304126e-07.
+- São Paulo: LB 199362.52943943426, UB 199362.728796257, optimal, 1046.697886923 s.
+- Suavizadas: C certifica 30 de 30; B certifica 4 de 30; A certifica 8 de 30.
+- Mapa-múndi (1:50m): 26 de 28 certificadas; abertas: world-50m (11.83%), world-50m-afro-eurasia (4.35%).
+- Escala: maior i com as 5 ordens certificadas: 200E1k.0 50, 200i2000-606 70, 201pr1002 50.
+- Ablação (tempo × C, média geométrica nas que fecham): C 1.00; no-cycle-float 20.14; no-binary-insertion 7.29; no-polish 3.03; no-cache 1.24; no-root 1.20.
+- Oráculo contra o SOCP do Gurobi: 16000 chamadas, razão Gurobi/nosso 79.9 (média geométrica); Gurobi abaixo do nosso limite provado em 7594.
+
+**Exatidão.** Os nossos limites são provados (certificado estrito); os do Fekete são numéricos (SOCP do Gurobi), e os tours dele são validados à parte. "Certificado" é `U <= (1 + eps) L`, não ótimo algébrico quando eps > 0.
+
+**Conferência (24/12).** Refeita a partir dos registros brutos: nenhuma execução nossa falhou, todos os nossos tours são válidos
+e nenhum limite contradiz outro, nem os das provas independentes do Mac (790 instâncias). O código de Fekete et al. termina com
+exceção em 6 das 129 (ótimo zero, regiões com ponto comum) e foi morto pelo prazo em 3 suavizadas com m = 65536, que
+rodaram de novo com 900 s e também não fecharam.
+
+**Limitações.** Uma rodada; o Fekete B lê só polígonos na coleção de Birgin e Ertel; as instâncias de Birgin e Ertel e de São Paulo são locais (aqui só agregados). Dados brutos: local, em `benchmarks/workspace/experiments/paper2/dantzig-101a855`.
+
 ## tspn-cell-exact-2026-12-23
 
 **Pergunta.** O PL de células vira um método exato em 99d493? **Formulação.**
