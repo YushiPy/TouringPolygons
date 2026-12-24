@@ -239,6 +239,9 @@ upper bounds higher by at most a relative 1.3e-14 and lower bounds lower by at
 most 2.5e-14. It costs a median of 0.065 ms per instance (90th percentile
 1.9 ms), within the timing noise of the machine.
 
+An independent program can check the resulting interval from a proof file; see
+[`tspn-proof-verifier.md`](tspn-proof-verifier.md).
+
 ## Cooperative search portfolio
 
 Set `options.portfolio=true` or use `tpp-unordered --cycle --portfolio` for two

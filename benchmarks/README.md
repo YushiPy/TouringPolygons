@@ -306,6 +306,17 @@ python3 benchmarks/tpp.py verify-socp \
   --reference-python third_party/tspn-socg/.venv/bin/python
 ```
 
+Para o TSPN, `tspn-proof` resolve cada instância, escreve uma prova de
+`L <= OPT <= U` e a confere com o verificador independente (aritmética exata,
+sem código do solver; ver `docs/algorithms/tspn-proof-verifier.md`). As provas
+ficam em `workspace/experiments/NOME`, e repetir o comando com um limite maior
+retoma só o que falta:
+
+```bash
+python3 benchmarks/tpp.py tspn-proof INSTANCIAS.zip --name NOME --prove-seconds 60 --workers 2
+python3 benchmarks/tpp.py tspn-proof --name NOME --summary
+```
+
 Para comparar com o paper, que resolve o TSPN de ciclo livre, use as mesmas
 regiões sem depósito em `tspn-benchmark --inputs` (JSON com `instances`, cada uma
 com `name` e `polygons`); o modo ciclo aceita pontos e segmentos. Resumo da
