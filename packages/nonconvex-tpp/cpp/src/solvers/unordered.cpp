@@ -32,6 +32,11 @@
 #include <omp.h>
 #include <queue>
 #include <stdexcept>
+#if defined(__unix__) || defined(__APPLE__)
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace {
 	using namespace tpp::unordered_detail;
@@ -221,12 +226,14 @@ namespace tpp {
 	// takes until every running worker has copied its stack at the top of its
 	// loop (nothing in hand), so the pool plus the copies hold every open node;
 	// each copy carries the smallest bound its worker pruned, which bounds the
-	// subtrees no longer open.
+	// subtrees no longer open. A worker that throws may have lost open nodes
+	// (in hand, in a copy, half donated): it calls fail(), and from then on no
+	// checkpoint of this run is written, so the last good file stays.
 	struct UnorderedSubtreeWork {
-		explicit UnorderedSubtreeWork(size_t count)
+		UnorderedSubtreeWork(size_t count, size_t regions)
 			: active(count), local_bound(count), nodes(count), acked(count, 0), exited(count, 0),
 			  snapshots(count), snapshot_settled(count, std::numeric_limits<double>::infinity()), leftovers(count),
-			  settled(count, std::numeric_limits<double>::infinity()) {
+			  settled(count, std::numeric_limits<double>::infinity()), piece_hashes(regions) {
 			for (auto &bound : local_bound) bound.store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
 		}
 		std::mutex mutex;
@@ -235,12 +242,16 @@ namespace tpp {
 		// is handed over without a second copy of its nodes.
 		std::deque<Node> pool;
 		size_t active, waiting = 0;
-		bool finished = false, checkpointing = false;
+		bool finished = false, checkpointing = false, failed = false;
+		// Tests only (options.subtree_fault).
+		std::function<void(const char *, size_t)> fault;
+		void reach(const char *point, size_t worker) { if (fault) fault(point, worker); }
 		uint64_t epoch = 0;
 		std::atomic<uint64_t> epoch_signal{0};
 		std::atomic<double> pool_min{std::numeric_limits<double>::infinity()};
 		std::atomic<size_t> pool_size{0}, donations{0}, taken{0};
 		std::atomic<bool> hungry{false}, abort{false};
+		// Smallest open or pruned bound of each worker, for the progress reports.
 		std::vector<std::atomic<double>> local_bound;
 		std::vector<std::atomic<size_t>> nodes;
 		std::vector<uint64_t> acked;
@@ -249,6 +260,9 @@ namespace tpp {
 		std::vector<double> snapshot_settled;
 		std::vector<std::deque<Node>> leftovers;
 		std::vector<double> settled;
+		// pieces_hash of each region decomposed so far, written before any node
+		// that names one of its pieces reaches the pool or a copy.
+		std::vector<std::atomic<uint64_t>> piece_hashes;
 		void refresh() {
 			pool_min.store(pool.empty() ? std::numeric_limits<double>::infinity() : pool.front().bound, std::memory_order_relaxed);
 			pool_size.store(pool.size(), std::memory_order_relaxed);
@@ -258,7 +272,7 @@ namespace tpp {
 		// left (pool empty and every running worker waiting) or on a stop.
 		bool acquire(size_t worker, Node &out, double settled_bound, const std::function<bool()> &stop) {
 			std::unique_lock lock(mutex);
-			local_bound[worker].store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
+			local_bound[worker].store(settled_bound, std::memory_order_relaxed);
 			++waiting; refresh();
 			while (true) {
 				if (acked[worker] != epoch) {
@@ -268,7 +282,7 @@ namespace tpp {
 				if (!checkpointing && !pool.empty()) {
 					std::pop_heap(pool.begin(), pool.end(), Later{});
 					out = std::move(pool.back()); pool.pop_back();
-					local_bound[worker].store(out.bound, std::memory_order_relaxed);
+					local_bound[worker].store(std::min(out.bound, settled_bound), std::memory_order_relaxed);
 					--waiting; taken.fetch_add(1, std::memory_order_relaxed); refresh();
 					return true;
 				}
@@ -291,12 +305,23 @@ namespace tpp {
 			snapshots[worker] = std::move(stack); snapshot_settled[worker] = settled_bound;
 			acked[worker] = epoch; changed.notify_all();
 		}
+		// A worker threw. Allocates nothing, and keeps the worker's last
+		// published bound, which still covers the nodes it lost.
+		void fail(size_t worker) noexcept {
+			abort.store(true, std::memory_order_relaxed);
+			std::lock_guard lock(mutex);
+			failed = true;
+			if (!exited[worker]) { exited[worker] = 1; --active; }
+			refresh(); changed.notify_all();
+		}
 		// A worker's open nodes and pruned bounds when it returns (once).
 		void leave(size_t worker, std::deque<Node> open, double settled_bound) {
 			std::lock_guard lock(mutex);
 			if (exited[worker]) return;
-			exited[worker] = 1; leftovers[worker] = std::move(open); settled[worker] = settled_bound;
-			local_bound[worker].store(std::numeric_limits<double>::infinity(), std::memory_order_relaxed);
+			double bound = settled_bound;
+			for (const auto &node : open) bound = std::min(bound, node.bound);
+			leftovers[worker] = std::move(open); settled[worker] = settled_bound; exited[worker] = 1;
+			local_bound[worker].store(bound, std::memory_order_relaxed);
 			--active; refresh(); changed.notify_all();
 		}
 		double lower_bound() const {
@@ -431,15 +456,19 @@ namespace {
                 Node node=std::move(stack.front());stack.pop_front();
                 bounds.erase({node.bound,node.serial});
                 sequence_bytes-=node.sequence.payload_bytes();payload_bytes-=payload(node);
+                work->reach("donate",worker);
                 work->donate(std::move(node));
             }
-            work->local_bound[worker].store(bounds.empty()?std::numeric_limits<double>::infinity():bounds.begin()->first,
+            work->local_bound[worker].store(bounds.empty()?settled_bound:std::min(settled_bound,bounds.begin()->first),
                 std::memory_order_relaxed);
             const auto epoch=work->epoch_signal.load(std::memory_order_acquire);
             if(epoch!=seen) {
+                work->reach("copy",worker);
                 std::vector<PackedSeed> copy;copy.reserve(stack.size());
                 for(const auto &node:stack)copy.emplace_back(node.bound,*node.sequence.packed_bytes());
+                work->reach("acknowledge",worker);
                 work->acknowledge(worker,std::move(copy),settled_bound);seen=epoch;
+                work->reach("acknowledged",worker);
             }
         }
         // Every open node, removed, with self-contained packed sequences. The
@@ -529,23 +558,43 @@ namespace {
         }
     };
 
-    // Identifies the normalized instance a checkpoint was written for.
-    uint64_t instance_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Polygon> &input,bool cycle,
-            const std::vector<RegionShape> *shapes=nullptr) {
-        uint64_t hash=1469598103934665603ULL;
-        auto mix=[&](uint64_t value){for(int i=0;i<8;++i){hash^=(value>>(8*i))&0xff;hash*=1099511628211ULL;}};
-        auto real=[&](double value){mix(std::bit_cast<uint64_t>(value));};
-        mix(cycle);real(start.x);real(start.y);real(target.x);real(target.y);mix(input.size());
-        for(const auto &polygon:input){mix(polygon.size());for(auto v:polygon){real(v.x);real(v.y);}}
-        if(shapes)for(const auto &shape:*shapes) {
-            mix(shape.components.size());
-            for(size_t i=0;i<shape.components.size();++i) {
-                mix(shape.components[i].size());for(auto v:shape.components[i]){real(v.x);real(v.y);}
-                mix(shape.holes[i].size());
-                for(const auto &hole:shape.holes[i]){mix(hole.size());for(auto v:hole){real(v.x);real(v.y);}}
+    // FNV-1a.
+    struct Hash {
+        uint64_t value=1469598103934665603ULL;
+        void bytes(const void *data,size_t size) {
+            const auto *byte=static_cast<const unsigned char *>(data);
+            for(size_t i=0;i<size;++i){value^=byte[i];value*=1099511628211ULL;}
+        }
+        void mix(uint64_t number){for(int i=0;i<8;++i){value^=(number>>(8*i))&0xff;value*=1099511628211ULL;}}
+        void ring(const Polygon &points) {
+            mix(points.size());
+            for(auto v:points){mix(std::bit_cast<uint64_t>(v.x));mix(std::bit_cast<uint64_t>(v.y));}
+        }
+        void rings(const std::vector<Polygon> &list) { mix(list.size());for(const auto &points:list)ring(points); }
+        void shapes(const std::vector<RegionShape> &list) {
+            for(const auto &shape:list) {
+                rings(shape.components);
+                for(const auto &holes:shape.holes)rings(holes);
             }
         }
-        return hash;
+    };
+    // Identifies the search a checkpoint was written for: the normalized
+    // instance and the regions the search works on, after the holes are filled
+    // and close vertices merged, with the two options that decide that. The
+    // stored pieces are indices into the regions' decompositions; those have
+    // their own hashes in the file (Checkpoint::pieces).
+    uint64_t search_fingerprint(const Vector2 &start,const Vector2 &target,const std::vector<Polygon> &input,bool cycle,
+            const std::vector<RegionShape> *shapes,const std::vector<Polygon> &regions,const std::vector<RegionShape> &region_shapes,
+            const tpp::UnorderedTppSolveOptions &options) {
+        Hash hash;
+        hash.mix(cycle);hash.ring({start,target});hash.rings(input);if(shapes)hash.shapes(*shapes);
+        hash.mix(std::bit_cast<uint64_t>(options.feasibility_tolerance));hash.mix(options.region_hole_removal);
+        hash.rings(regions);hash.shapes(region_shapes);
+        return hash.value;
+    }
+    // Of one region's convex pieces, in order. Never 0, which means "not decomposed".
+    uint64_t pieces_hash(const std::vector<Polygon> &pieces) {
+        Hash hash;hash.rings(pieces);return hash.value?hash.value:1;
     }
     // Open subtrees (bound and packed sequence) and the incumbent, all in the
     // search's normalized coordinates, plus the work already done. The
@@ -561,38 +610,68 @@ namespace {
         double settled=std::numeric_limits<double>::infinity();
         double absolute_gap=0,relative_gap=0;
         Polygon path;
+        // pieces_hash of each region some thread has decomposed, 0 for the others.
+        std::vector<uint64_t> pieces;
     };
-    constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','2'};
-    // Format 1 had no `settled` nor gaps: resuming one could overstate the bound.
-    constexpr char checkpoint_magic_1[8]={'T','P','P','C','K','P','T','1'};
+    // The last character is the format. Older ones are refused: format 1 had no
+    // `settled` nor gaps, and format 2 neither identified the numbering of the
+    // pieces nor excluded a file written after a thread had lost its nodes.
+    constexpr char checkpoint_magic[8]={'T','P','P','C','K','P','T','3'};
+    bool sync_to_disk(const std::string &path) {
+#if defined(__unix__)||defined(__APPLE__)
+        const int descriptor=::open(path.c_str(),O_RDONLY);
+        if(descriptor<0)return false;
+        // Some file systems do not support it (EINVAL): the rename is still atomic.
+        const bool synced=::fsync(descriptor)==0||errno==EINVAL||errno==ENOTSUP;
+        ::close(descriptor);
+        return synced;
+#else
+        (void)path;return true;
+#endif
+    }
     // Writes the header of `checkpoint` and then the `count` seeds that `each`
     // passes to its callback (bound and packed bytes), so that a large frontier
-    // is written from where it is, without a copy in memory.
+    // is written from where it is, without a copy in memory. The data reaches
+    // the disk under a temporary name and then replaces `file` with one rename:
+    // on any failure, `file` is still the previous checkpoint.
     template<class Each>
     void write_checkpoint(const std::string &file,const Checkpoint &checkpoint,uint64_t count,Each &&each) {
         const std::string temporary=file+".tmp";
-        {
+        try {
             std::ofstream out(temporary,std::ios::binary|std::ios::trunc);
             if(!out)throw std::runtime_error("Cannot write the checkpoint "+temporary);
-            auto put=[&](const auto &value){out.write(reinterpret_cast<const char *>(&value),sizeof(value));};
+            Hash checksum;
+            auto put=[&](const auto &value) {
+                checksum.bytes(&value,sizeof(value));out.write(reinterpret_cast<const char *>(&value),sizeof(value));
+            };
             out.write(checkpoint_magic,sizeof(checkpoint_magic));
             put(checkpoint.fingerprint);put(checkpoint.regions);put(checkpoint.cycle);put(checkpoint.index_bytes);
             put(checkpoint.seconds);put(checkpoint.nodes);
             put(checkpoint.settled);put(checkpoint.absolute_gap);put(checkpoint.relative_gap);
             put(uint64_t(checkpoint.path.size()));
             for(auto v:checkpoint.path){put(v.x);put(v.y);}
+            put(uint64_t(checkpoint.pieces.size()));
+            for(uint64_t hash:checkpoint.pieces)put(hash);
             put(count);
             uint64_t written=0;
             each([&](double bound,const std::vector<uint8_t> &bytes) {
-                put(bound);put(uint32_t(bytes.size()));
+                put(bound);put(uint32_t(bytes.size()));checksum.bytes(bytes.data(),bytes.size());
                 out.write(reinterpret_cast<const char *>(bytes.data()),std::streamsize(bytes.size()));
                 ++written;
             });
             if(written!=count)throw std::logic_error("Checkpoint seed count mismatch.");
-            out.flush();
+            put(uint64_t(checksum.value));
+            out.close();
             if(!out)throw std::runtime_error("Writing the checkpoint "+temporary+" failed.");
+            if(!sync_to_disk(temporary))throw std::runtime_error("Writing the checkpoint "+temporary+" to disk failed.");
+            std::filesystem::rename(temporary,file);
+        } catch(...) {
+            std::error_code ignored;std::filesystem::remove(temporary,ignored);
+            throw;
         }
-        std::filesystem::rename(temporary,file);
+        // The rename itself; without this a power loss may bring back the old file.
+        const auto folder=std::filesystem::path(file).parent_path();
+        sync_to_disk(folder.empty()?".":folder.string());
     }
     // Reads the header and path, passes them to `check` before any seed, and
     // then passes each seed (bound and packed bytes) to `seed`, so that a large
@@ -602,13 +681,15 @@ namespace {
         std::ifstream in(file,std::ios::binary);
         if(!in)return std::nullopt;
         Checkpoint checkpoint;
+        Hash checksum;
         auto get=[&](auto &value) {
             in.read(reinterpret_cast<char *>(&value),sizeof(value));
             if(!in)throw std::runtime_error("Truncated checkpoint "+file);
+            checksum.bytes(&value,sizeof(value));
         };
         char magic[sizeof(checkpoint_magic)];
         in.read(magic,sizeof(magic));
-        if(in&&std::equal(magic,magic+sizeof(magic),checkpoint_magic_1))
+        if(in&&std::equal(magic,magic+sizeof(magic)-1,checkpoint_magic)&&(magic[7]=='1'||magic[7]=='2'))
             throw std::runtime_error("Checkpoint "+file+" has an older format, which cannot be resumed soundly; delete it to start over.");
         if(!in||!std::equal(magic,magic+sizeof(magic),checkpoint_magic))throw std::runtime_error("Not a TPP checkpoint: "+file);
         get(checkpoint.fingerprint);get(checkpoint.regions);get(checkpoint.cycle);get(checkpoint.index_bytes);
@@ -620,6 +701,10 @@ namespace {
         if(points>(uint64_t(1)<<24))throw std::runtime_error("Corrupt checkpoint path in "+file);
         checkpoint.path.resize(points);
         for(auto &v:checkpoint.path){get(v.x);get(v.y);}
+        uint64_t regions=0;get(regions);
+        if(regions!=checkpoint.regions)throw std::runtime_error("Corrupt checkpoint pieces in "+file);
+        checkpoint.pieces.resize(regions);
+        for(auto &hash:checkpoint.pieces)get(hash);
         uint64_t count=0;get(count);
         if(count>(uint64_t(1)<<34))throw std::runtime_error("Corrupt checkpoint seed count in "+file);
         check(checkpoint);
@@ -629,8 +714,12 @@ namespace {
             std::vector<uint8_t> bytes(size);
             in.read(reinterpret_cast<char *>(bytes.data()),std::streamsize(size));
             if(!in)throw std::runtime_error("Truncated checkpoint "+file);
+            checksum.bytes(bytes.data(),bytes.size());
             seed(bound,std::move(bytes));
         }
+        const uint64_t expected=checksum.value;
+        uint64_t stored=0;get(stored);
+        if(stored!=expected)throw std::runtime_error("Corrupt checkpoint "+file+": wrong checksum.");
         return checkpoint;
     }
 
@@ -903,12 +992,14 @@ namespace tpp {
             exact_options.bound_first=bound_first;
             exact_options.max_seconds=std::max(0.0,seconds-std::chrono::duration<double>(std::chrono::steady_clock::now()-began).count());
             exact_options.stop_requested=stop_requested;
+			exact_options.max_gap=tolerance;exact_options.known_lower_bound=out.lower_bound;
 			for(size_t i=0;i<regions.size();++i)exact_options.initial_contacts.emplace_back(out.path[i]);
 			const auto exact=tpp_convex_solve_cycle(regions,exact_options);
-			if (exact.status!=ConvexCycleStatus::Optimal&&exact.status!=ConvexCycleStatus::CertifiedBound&&exact.status!=ConvexCycleStatus::Interrupted)
+			if (exact.status!=ConvexCycleStatus::Optimal&&exact.status!=ConvexCycleStatus::CertifiedBound&&exact.status!=ConvexCycleStatus::Interrupted
+				&&exact.status!=ConvexCycleStatus::GapClosed)
 				throw std::runtime_error("Exact cycle refinement failed: "+exact.diagnostic);
 			out.lower_bound=std::max(out.lower_bound,exact.certificate.lower_bound);
-			if(exact.status==ConvexCycleStatus::Optimal&&exact.contacts.size()==regions.size()) {
+			if((exact.status==ConvexCycleStatus::Optimal||exact.status==ConvexCycleStatus::GapClosed)&&exact.contacts.size()==regions.size()) {
 				// Rounded double contacts can stay far from the optimum, notably on
 				// points and segments, which have no interior to round into. The
 				// exact optimum's rounded contacts are then a better path; like any
@@ -918,7 +1009,7 @@ namespace tpp {
 				rounded.push_back(rounded.front());
 				const double length=path_length(rounded);
 				if(std::isfinite(length)&&(out.path.empty()||length<path_length(out.path))) {
-					// The certified bound is the exact optimum's outward-rounded
+					// The certified bound is the exact cycle's outward-rounded
 					// length; the rounded contacts only represent that cycle.
 					out.path=std::move(rounded);out.upper_bound=std::max(exact.certificate.upper_bound,out.lower_bound);
 				}
@@ -1247,9 +1338,15 @@ namespace tpp {
 		std::vector<std::vector<Polygon>> pieces(n);
 		auto prepare_pieces = [&](size_t polygon_index) {
 			if (!pieces[polygon_index].empty()) return;
+			// For the checkpoints of a search with subtree threads.
+			auto publish = [&] {
+				if (options.subtree_work)
+					options.subtree_work->piece_hashes[polygon_index].store(pieces_hash(pieces[polygon_index]), std::memory_order_relaxed);
+			};
 			if (general(polygon_index)) pieces[polygon_index] = region_convex_pieces(shape[polygon_index]);
 			else if (polygons[polygon_index].size() <= 2) {
 				pieces[polygon_index].push_back(polygons[polygon_index]);
+				publish();
 				return;
 			}
 			else for (auto piece : decompose_polygon(polygons[polygon_index])) {
@@ -1257,6 +1354,7 @@ namespace tpp {
 				if (piece.size() >= 3) pieces[polygon_index].push_back(std::move(piece));
 			}
 			if (pieces[polygon_index].empty()) throw std::runtime_error("Empty convex decomposition.");
+			publish();
 			++result.decomposed_polygons;
 			result.convex_pieces_generated += pieces[polygon_index].size();
 			result.convex_pieces_min = std::min(result.convex_pieces_min, pieces[polygon_index].size());
@@ -2325,24 +2423,36 @@ namespace tpp {
 		std::deque<Node> handed;
 		bool hand_off = false;
 		double subtree_floor = std::numeric_limits<double>::infinity();
-		const uint64_t fingerprint = subtree_parallel ? instance_fingerprint(start, target, input, cycle, shapes) : 0;
+		const uint64_t fingerprint = subtree_parallel ? search_fingerprint(start, target, input, cycle, shapes, polygons, shape, options) : 0;
 		if (subtree_parallel && !options.checkpoint_file.empty()) {
 			const auto check = [&](const Checkpoint &loaded) {
 				if (loaded.fingerprint != fingerprint || loaded.regions != n || loaded.cycle != uint8_t(cycle)
 					|| loaded.index_bytes != index_bytes)
-					throw std::invalid_argument("Checkpoint " + options.checkpoint_file + " belongs to another instance or build.");
+					throw std::invalid_argument("Checkpoint " + options.checkpoint_file + " belongs to another instance, or to another feasibility tolerance or hole-removal option.");
 				if (options.absolute_gap < loaded.absolute_gap || options.relative_gap < loaded.relative_gap)
 					throw std::invalid_argument("Checkpoint " + options.checkpoint_file
 						+ " pruned subtrees with a larger gap than asked now; delete it to start over.");
 			};
+			std::vector<size_t> named(n, 0);  // One past the largest piece of each region.
 			const auto seed = [&](double bound, std::vector<uint8_t> bytes) {
 				auto sequence = NodeSequence::from_packed(std::move(bytes));
 				sequence.restore(index_bytes);
-				for (auto e : sequence) if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
+				for (auto e : sequence) {
+					if (e.polygon >= n) throw std::runtime_error("Corrupt checkpoint sequence.");
+					if (e.piece != none) named[e.polygon] = std::max(named[e.polygon], e.piece + 1);
+				}
 				sequence.make_packed(index_bytes);
 				handed.push_back(Node{std::move(sequence), {}, bound, serial++});
 			};
 			if (auto loaded = read_checkpoint(options.checkpoint_file, check, seed)) {
+				// The piece indices mean what they meant when the file was written
+				// only if the same decompositions come out now.
+				for (size_t j = 0; j < n; ++j) if (named[j]) {
+					prepare_pieces(j);
+					if (named[j] > pieces[j].size() || pieces_hash(pieces[j]) != loaded->pieces[j])
+						throw std::invalid_argument("Checkpoint " + options.checkpoint_file
+							+ " numbers the convex pieces of a region differently (another build); delete it to start over.");
+				}
 				settled_bound = std::min(settled_bound, loaded->settled);
 				if (!loaded->path.empty()) improve(loaded->path, "checkpoint");
 				queue.release();
@@ -2440,6 +2550,7 @@ namespace tpp {
 			// A subtree being finished is already depth first; no dive leaves it.
 			diving = diving && !queue.finishing();
             const auto sequence_parent = node.sequence.restore(index_bytes);
+            if (subtree_worker) options.subtree_work->reach("expand", options.subtree_worker);
             // A seed may name pieces this thread has not decomposed yet.
             if (subtree_worker) for (auto e : node.sequence) if (e.piece != none) {
                 prepare_pieces(e.polygon);
@@ -2719,16 +2830,27 @@ namespace tpp {
 				// gap zero: its bound becomes the length of a tour that visits
 				// every region, at least the incumbent, so it is pruned.
 				if (!node.exact_solved && !limited()) {
-					node.exact_solved = node.refined;
+					const bool last = node.refined;
 					if(!solve(node, true)) { queue.push(std::move(node),sequence_parent);stop_search=true;break; }
+					node.exact_solved = last;
 					improve(node.path, "refinement", node_sequence);
 					queue.push(std::move(node),sequence_parent);
 					continue;
 				}
-				// An unresolved numerical oracle gap must remain in the global certificate.
-				queue.push(std::move(node),sequence_parent);
-				stop_search=true;
-				break;
+				if (!node.exact_solved) {
+					// A limit came before those calls: the node stays open.
+					queue.push(std::move(node),sequence_parent);
+					stop_search=true;
+					break;
+				}
+				// Solved with gap zero, and its bound is still below the cutoff:
+				// only the oracle's rounding separates it from its tour, already
+				// offered as the incumbent. The bound enters the global one like
+				// a pruned node's, the other open nodes are still searched, and
+				// the final gap decides.
+				settled_bound = std::min(settled_bound, node.bound);
+				++result.pruned_nodes; ++result.pruned_states; ++result.incumbent_prunes;
+				continue;
 			}
 			if (options.trace) trace_event({
 				.kind = "branch",
@@ -2985,7 +3107,14 @@ namespace tpp {
             if (stop_search) break;
 		}
         queue.report(result);
-        if (subtree_worker) options.subtree_work->leave(options.subtree_worker, queue.release(), settled_bound);
+        if (subtree_worker) {
+            auto &work = *options.subtree_work;
+            work.reach("release", options.subtree_worker);
+            auto open = queue.release();
+            work.reach("leave", options.subtree_worker);
+            work.leave(options.subtree_worker, std::move(open), settled_bound);
+            work.reach("left", options.subtree_worker);
+        }
 		if (hand_off) {
 #ifdef __EMSCRIPTEN__
 			throw std::invalid_argument("Subtree threads require a native threaded build.");
@@ -2993,8 +3122,10 @@ namespace tpp {
 			const auto subtrees_began = std::chrono::steady_clock::now();
 			if (!result.checkpoint_resumed) handed = queue.release();
 			const size_t threads = options.subtree_threads;
-			auto work = std::make_shared<UnorderedSubtreeWork>(threads);
+			auto work = std::make_shared<UnorderedSubtreeWork>(threads, n);
+			for (size_t j = 0; j < n; ++j) if (!pieces[j].empty()) work->piece_hashes[j].store(pieces_hash(pieces[j]), std::memory_order_relaxed);
 			work->pool = std::move(handed);
+			work->fault = options.subtree_fault;
 			std::make_heap(work->pool.begin(), work->pool.end(), Later{});
 			{ std::lock_guard lock(work->mutex); work->refresh(); }
 			result.subtree_threads = threads;
@@ -3015,16 +3146,17 @@ namespace tpp {
 			std::vector<std::exception_ptr> errors(threads);
 			// Writes every open node: the pool, and each running thread's stack
 			// once it has acknowledged (new takes wait meanwhile), or the nodes
-			// of a thread that has returned. Gives up on a thread busy for 60 s.
+			// of a thread that has returned. Gives up on a thread busy for 60 s,
+			// and for good once a thread has failed. The failure is tested after
+			// the last wait, and the lock is held from there to the rename: a
+			// thread that throws later did so after the state being written.
 			auto checkpoint = [&](bool final) {
+				work->reach("checkpoint", none);
 				Checkpoint saved;
 				saved.fingerprint = fingerprint; saved.regions = uint32_t(n); saved.cycle = uint8_t(cycle);
 				saved.index_bytes = uint8_t(index_bytes);
 				saved.absolute_gap = options.absolute_gap; saved.relative_gap = options.relative_gap;
 				saved.settled = settled_bound;
-				// Taken before the seeds: a better incumbent found meanwhile only
-				// prunes more, and the settled bounds of the workers cover that.
-				saved.path = shared.best_path();
 				{
 					std::unique_lock lock(work->mutex);
 					auto ready = [&] {
@@ -3036,13 +3168,23 @@ namespace tpp {
 						work->epoch_signal.store(work->epoch, std::memory_order_release);
 						work->changed.notify_all();
 						const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
-						while (!ready()) {
+						while (!work->failed && !ready()) {
 							if (work->changed.wait_until(lock, deadline) == std::cv_status::timeout && !ready()) {
 								work->checkpointing = false; work->changed.notify_all();
 								return;
 							}
 						}
 					}
+					if (work->failed) {
+						work->checkpointing = false; work->changed.notify_all();
+						return;
+					}
+					// Taken after the copies: every incumbent that pruned a subtree
+					// counted in the settled bounds was published before its thread's
+					// copy. With an older tour, a resume could not close the gap: the
+					// subtrees that hold a better one are gone.
+					saved.path = shared.best_path();
+					for (const auto &hash : work->piece_hashes) saved.pieces.push_back(hash.load(std::memory_order_relaxed));
 					// The seeds are written under the lock, straight from the pool,
 					// the leftovers and the snapshots: a copy of a frontier that
 					// fills its memory budget would not fit next to it.
@@ -3062,6 +3204,7 @@ namespace tpp {
 					try {
 						write_checkpoint(options.checkpoint_file, saved, count, [&](const auto &emit) {
 							for (const auto &node : work->pool) emit(node.bound, *node.sequence.packed_bytes());
+							work->reach("write", none);
 							for (size_t w = 0; w < threads; ++w) {
 								if (work->exited[w])
 									for (const auto &node : work->leftovers[w]) emit(node.bound, *node.sequence.packed_bytes());
@@ -3076,16 +3219,23 @@ namespace tpp {
 					work->checkpointing = false; work->changed.notify_all();
 				}
 				++result.checkpoint_writes;
+				work->reach("written", none);
 			};
 			{
 				std::vector<std::jthread> pool_threads;
 				pool_threads.reserve(threads);
+				// If this thread throws (a checkpoint that cannot be written, a
+				// thread that cannot start), the others stop before the join.
+				struct StopOnExit {
+					UnorderedSubtreeWork &work;
+					~StopOnExit() { work.abort.store(true, std::memory_order_relaxed); }
+				} stop_on_exit{*work};
 				for (size_t w = 0; w < threads; ++w) pool_threads.emplace_back([&, w] {
-					auto mine = local; mine.subtree_worker = w;
-					try { runs[w] = solve_normalized_unordered_tpp(start, target, input, mine, cycle, &shared, shapes); }
-					catch (...) { errors[w] = std::current_exception(); work->abort.store(true, std::memory_order_relaxed); }
-					// A no-op after a normal return; a thread that never took a seed leaves nothing open.
-					work->leave(w, {}, std::numeric_limits<double>::infinity());
+					// The search leaves its open nodes to `work` before it returns.
+					try {
+						auto mine = local; mine.subtree_worker = w;
+						runs[w] = solve_normalized_unordered_tpp(start, target, input, mine, cycle, &shared, shapes);
+					} catch (...) { errors[w] = std::current_exception(); work->fail(w); }
 				});
 				const bool reporting = options.progress && options.progress_interval_seconds > 0;
 				double next_progress = reporting ? elapsed() : std::numeric_limits<double>::infinity();
@@ -3094,7 +3244,8 @@ namespace tpp {
 				while (true) {
 					{
 						std::unique_lock lock(work->mutex);
-						work->changed.wait_for(lock, std::chrono::milliseconds(200), [&] { return work->active == 0; });
+						const double wait = std::clamp(next_checkpoint - elapsed(), 0.001, 0.2);
+						work->changed.wait_for(lock, std::chrono::duration<double>(wait), [&] { return work->active == 0; });
 						if (work->active == 0) break;
 					}
 					const double now = elapsed();
@@ -3183,6 +3334,79 @@ namespace tpp {
 		return result;
 	}
 
+	// A point well inside the common intersection of the regions, looked for
+	// among their convex pieces within `radius` of `near`: the pieces are
+	// clipped against each other in binary64, and the mean of the vertices of the
+	// largest intersection found is returned. A proposal only: the caller tests
+	// it exactly. Nothing is tried for large nonconvex inputs.
+	static std::optional<Vector2> common_interior_point(const std::vector<Polygon> &input, const std::vector<RegionShape> *shapes,
+			Vector2 near, double radius) {
+		constexpr size_t max_vertices = 2048, max_clips = 20000;
+		auto area2 = [](const Polygon &p) {
+			double area = 0;
+			for (size_t i = 1; i + 1 < p.size(); ++i) area += (p[i] - p[0]).cross(p[i + 1] - p[0]);
+			return area;
+		};
+		size_t vertices = 0;
+		std::vector<std::vector<Polygon>> regions;
+		for (size_t i = 0; i < input.size(); ++i) {
+			std::vector<Polygon> pieces;
+			if (!(shapes && (*shapes)[i].general()) && counterclockwise_convex(input[i])) pieces = {convex_hull(input[i])};
+			else {
+				RegionShape shape;
+				if (shapes && (*shapes)[i].general()) shape = (*shapes)[i];
+				else { shape.components = {input[i]}; shape.holes.resize(1); }
+				for (size_t c = 0; c < shape.components.size(); ++c) {
+					vertices += shape.components[c].size();
+					for (const auto &hole : shape.holes[c]) vertices += hole.size();
+					if (area2(shape.components[c]) < 0) std::reverse(shape.components[c].begin(), shape.components[c].end());
+				}
+				if (vertices > max_vertices) return {};
+				try { pieces = region_convex_pieces(shape); } catch (const std::exception &) { return {}; }
+			}
+			// Only an intersection with an area has an interior.
+			std::erase_if(pieces, [&](const Polygon &piece) {
+				return piece.size() < 3 || !(contact(Polygon{near, near}, piece, 0).distance <= radius);
+			});
+			if (pieces.empty()) return {};
+			regions.push_back(std::move(pieces));
+		}
+		auto clip = [](Polygon p, const Polygon &by) {
+			for (size_t j = 0; j < by.size() && !p.empty(); ++j) {
+				const Vector2 a = by[j], e = by[(j + 1) % by.size()] - a;
+				Polygon kept;
+				for (size_t i = 0; i < p.size(); ++i) {
+					const Vector2 u = p[i], v = p[(i + 1) % p.size()];
+					const double su = e.cross(u - a), sv = e.cross(v - a);
+					if (su >= 0) kept.push_back(u);
+					if ((su > 0 && sv < 0) || (su < 0 && sv > 0)) kept.push_back(u + (v - u) * (su / (su - sv)));
+				}
+				p = std::move(kept);
+			}
+			return p;
+		};
+		size_t clips = 0;
+		double largest = 0;
+		std::optional<Vector2> best;
+		auto search = [&](auto &&self, size_t i, const Polygon &common) -> void {
+			const double area = area2(common);
+			if (!(area > largest)) return;
+			if (i == regions.size()) {
+				largest = area;
+				Vector2 mean{0, 0};
+				for (auto v : common) mean += (v - common[0]) / double(common.size());
+				best = common[0] + mean;
+				return;
+			}
+			for (const auto &piece : regions[i]) {
+				if (++clips > max_clips) return;
+				self(self, i + 1, clip(common, piece));
+			}
+		};
+		for (const auto &piece : regions[0]) search(search, 1, piece);
+		return best;
+	}
+
 	static UnorderedTppSolveResult solve_unordered(
 		const Vector2 &start, const Vector2 &target, const std::vector<Polygon> &input,
 		const UnorderedTppSolveOptions &options, bool cycle, PortfolioControl *control = nullptr,
@@ -3203,23 +3427,35 @@ namespace tpp {
 			|| !std::isfinite(options.feasibility_tolerance) || options.feasibility_tolerance <= 0
 			|| options.threads == 0 || options.threads > static_cast<size_t>(std::numeric_limits<int>::max()))
 			throw std::invalid_argument("Invalid endpoints or unordered TPP options.");
+		constexpr double max_coordinate = 0x1p508;
 		Vector2 minimum = start, maximum = start;
 		auto include = [&](Vector2 point) {
 			if (!point.is_finite()) throw std::invalid_argument("Expected finite polygon coordinates.");
+			// The tour is checked and measured in these coordinates, whose
+			// squares must not overflow.
+			if (!(std::max(std::abs(point.x), std::abs(point.y)) <= max_coordinate))
+				throw std::invalid_argument("Coordinates above 2^508 (about 8e152) are not supported.");
 			minimum.x = std::min(minimum.x, point.x);
 			minimum.y = std::min(minimum.y, point.y);
 			maximum.x = std::max(maximum.x, point.x);
 			maximum.y = std::max(maximum.y, point.y);
 		};
+		include(start);
 		include(target);
 		for (const auto &polygon : input) for (auto point : polygon) include(point);
 		if (shapes) for (const auto &shape : *shapes) for (size_t i = 0; i < shape.components.size(); ++i) {
 			for (auto point : shape.components[i]) include(point);
 			for (const auto &hole : shape.holes[i]) for (auto point : hole) include(point);
 		}
+		// The coordinates themselves are rounded, so no path can be asked to
+		// meet a region closer than that; from about 1e6 it exceeds 1e-8.
+		const double numerical_floor = 64 * std::numeric_limits<double>::epsilon();
+		const double floored_tolerance = std::max(options.feasibility_tolerance, numerical_floor
+			* std::max({maximum.x - minimum.x, maximum.y - minimum.y, std::abs(minimum.x), std::abs(minimum.y), std::abs(maximum.x), std::abs(maximum.y)}));
 		if (options.initial_path) {
 			const auto &path = *options.initial_path;
-			if (path.size() < 2 || !std::all_of(path.begin(), path.end(), [](auto point) { return point.is_finite(); })
+			if (path.size() < 2 || !std::all_of(path.begin(), path.end(), [](auto point) {
+					return std::max(std::abs(point.x), std::abs(point.y)) <= max_coordinate; })
 				|| (cycle ? path.front().distance_to(path.back()) > options.feasibility_tolerance
 					: path.front().distance_to(start) > options.feasibility_tolerance || path.back().distance_to(target) > options.feasibility_tolerance))
 				throw std::invalid_argument("Initial path needs finite points and matching endpoints.");
@@ -3228,7 +3464,7 @@ namespace tpp {
 			else {snapped.front() = start; snapped.back() = target;}
 			for (size_t i = 0; i < input.size(); ++i) {
 				if (input[i].empty()) throw std::invalid_argument("Expected nonempty regions.");
-				if (!(input_contact(snapped, i, options.feasibility_tolerance).distance <= options.feasibility_tolerance))
+				if (!(input_contact(snapped, i, floored_tolerance).distance <= floored_tolerance))
 					throw std::invalid_argument("Initial path does not visit every polygon.");
 			}
 		}
@@ -3284,7 +3520,6 @@ namespace tpp {
 				report(progress);
 			};
 		}
-		const double numerical_floor = 64 * std::numeric_limits<double>::epsilon();
 		normalized_options.feasibility_tolerance = std::max(options.feasibility_tolerance / divisor, numerical_floor);
 		normalized_options.max_seconds = std::max(0.0, options.max_seconds - elapsed());
 		const double normalization_seconds = elapsed();
@@ -3339,16 +3574,46 @@ namespace tpp {
 				if(std::isfinite(event.length) && event.path.size()>=2)event.length=path_length(event.path);
 			}
 		}
-		auto covered = [&](const Polygon &path) {
+		auto covered_within = [&](const Polygon &path, double tolerance) {
 			for (size_t i = 0; i < input.size(); ++i)
-				if (!(input_contact(path, i, options.feasibility_tolerance).distance <= options.feasibility_tolerance)) return false;
+				if (!(input_contact(path, i, tolerance).distance <= tolerance)) return false;
 			return true;
 		};
+		// A detour from the middle of a segment splits it at a rounded point, and
+		// the two halves may miss another region that the whole segment only
+		// touched. So the detours below are repeated while some region is missed.
+		// If that does not settle in a few rounds, the regions still missed get a
+		// detour from a vertex of the path to one of their own vertices: it
+		// splits no segment, so it loses no region, and it ends the repair.
+		constexpr size_t detour_rounds = 8;
+		auto detour_from_vertex = [&](size_t region) {
+			size_t from = 0;
+			Vector2 to = input[region].front();
+			double best = std::numeric_limits<double>::infinity();
+			auto consider = [&](const Polygon &ring) {
+				for (size_t i = 0; i < result.path.size(); ++i) for (auto v : ring) {
+					const double squared = (v - result.path[i]).length_squared();
+					if (squared < best) { best = squared; from = i; to = v; }
+				}
+			};
+			if (shapes && (*shapes)[region].general()) {
+				for (const auto &component : (*shapes)[region].components) consider(component);
+				for (const auto &holes : (*shapes)[region].holes) for (const auto &hole : holes) consider(hole);
+			} else consider(input[region]);
+			const Vector2 vertex = result.path[from];
+			result.path.insert(result.path.begin() + from + 1, {to, vertex});
+		};
+		auto covered = [&](const Polygon &path) { return covered_within(path, options.feasibility_tolerance); };
 		if (!covered(result.path)) {
+			// The strict certificate below repairs what the first round leaves, exactly.
+			const size_t rounds = options.strict_certificate ? 0 : detour_rounds;
+			for (size_t round = 0; round <= rounds && (round == 0 || !covered_within(result.path, floored_tolerance)); ++round)
 			for (size_t region = 0; region < input.size(); ++region) {
 				const auto &polygon = input[region];
-				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
-				if (missing.distance <= options.feasibility_tolerance) continue;
+				const double tolerance = round ? floored_tolerance : options.feasibility_tolerance;
+				const auto missing = input_contact(result.path, region, tolerance);
+				if (missing.distance <= tolerance) continue;
+				if (round == detour_rounds) { detour_from_vertex(region); continue; }
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(missing.position))), result.path.size() - 2);
 				const double rate = std::clamp(missing.position - segment, 0.0, 1.0);
 				const auto point = result.path[segment]
@@ -3369,7 +3634,7 @@ namespace tpp {
 				}
 				result.path.insert(result.path.begin() + segment + 1, {point, nearest, point});
 			}
-			if (!covered(result.path)) throw std::runtime_error("Failed to restore a normalized feasible path.");
+			if (!options.strict_certificate && !covered_within(result.path, floored_tolerance)) throw std::runtime_error("Failed to restore a normalized feasible path.");
 			result.upper_bound = path_length(result.path);
 			result.lower_bound = std::min(result.lower_bound, result.upper_bound);
 			const double gap = options.absolute_gap + options.relative_gap * std::abs(result.upper_bound);
@@ -3393,9 +3658,15 @@ namespace tpp {
 			auto meets = [&](const Polygon &path, size_t i) {
 				return shapes && (*shapes)[i].general() ? path_meets_shape(path, (*shapes)[i]) : path_meets_region(path, input[i]);
 			};
+			auto meets_all = [&] {
+				for (size_t region = 0; region < input.size(); ++region) if (!meets(result.path, region)) return false;
+				return true;
+			};
 			bool changed = false;
+			for (size_t round = 0; round <= detour_rounds && !meets_all(); ++round)
 			for (size_t region = 0; region < input.size(); ++region) {
 				if (meets(result.path, region)) continue;
+				if (round == detour_rounds) { detour_from_vertex(region); changed = true; continue; }
 				const auto missing = input_contact(result.path, region, options.feasibility_tolerance);
 				const size_t segment = std::min(size_t(std::max(0.0, std::floor(std::isfinite(missing.position) ? missing.position : 0.0))), result.path.size() - 2);
 				const double rate = std::clamp(std::isfinite(missing.position) ? missing.position - double(segment) : 0.0, 0.0, 1.0);
@@ -3410,6 +3681,7 @@ namespace tpp {
 				if (shapes && (*shapes)[region].general()) {
 					vertex = (*shapes)[region].components.front().front();
 					for (const auto &component : (*shapes)[region].components) consider(component);
+					for (const auto &holes : (*shapes)[region].holes) for (const auto &hole : holes) consider(hole);
 				} else consider(input[region]);
 				// The edge of the region closest to P: a short step across it, on
 				// either side, crosses it (the exact test decides which side).
@@ -3431,46 +3703,69 @@ namespace tpp {
 						for (const auto &hole : shape.holes[c]) closest_edge(hole);
 					}
 				} else closest_edge(input[region]);
+				// The computed closest point, or a first perpendicular step of
+				// twice its distance (at least the rounding of P), is taken when
+				// it works. Otherwise the cheapest candidate wins. The vertex
+				// always works, so no step longer than its distance is tried: at
+				// a convex vertex the perpendicular steps can miss until they
+				// cross a far edge.
 				Vector2 goal = vertex;
+				double cost = vertex.distance_to(point);
 				bool found = meets(Polygon{point, nearest}, region);
 				if (found) goal = nearest;
+				bool at_once = found;
 				const Vector2 along = edge_b - edge_a;
 				if (!found && along.length_squared() > 0) {
 					const double norm = along.length();
 					const Vector2 normal{-along.y / norm, along.x / norm};
 					const double scale = std::max({std::abs(point.x), std::abs(point.y), norm});
 					double step = std::max(2 * (std::isfinite(edge_distance) ? edge_distance : 0.0), scale * 0x1p-50);
-					for (int k = 0; k < 64 && !found && step <= 2 * norm; ++k, step *= 2)
+					for (int k = 0; k < 64 && !found && step <= 2 * norm && (k == 0 || step < cost); ++k, step *= 2)
 						for (double side : {1.0, -1.0}) {
 							const Vector2 candidate = point + normal * (side * step);
-							if (meets(Polygon{point, candidate}, region)) { goal = candidate; found = true; break; }
+							if (meets(Polygon{point, candidate}, region)) {
+								goal = candidate; cost = step; found = true; at_once = k == 0;
+								break;
+							}
 						}
 				}
-				if (!found) for (double t = 0x1p-48; t < 1; t *= 16) {
+				if (!at_once) for (double t = 0x1p-48; t < 1; t *= 16) {
 					const Vector2 candidate = nearest + (vertex - nearest) * t;
+					if (!(candidate.distance_to(point) < cost)) break;
 					if (meets(Polygon{point, candidate}, region)) { goal = candidate; break; }
 				}
 				result.path.insert(result.path.begin() + segment + 1, {point, goal, point});
 				changed = true;
 			}
-			for (size_t region = 0; region < input.size(); ++region)
-				if (!meets(result.path, region)) throw std::runtime_error("Strict certificate: a region is not met exactly.");
+			if (!meets_all()) throw std::runtime_error("Strict certificate: a region is not met exactly.");
 			if (!cycle && !(result.path.front() == start && result.path.back() == target))
 				throw std::runtime_error("Strict certificate: the path does not end at the endpoints.");
 			if (cycle && !(result.path.front() == result.path.back()))
 				throw std::runtime_error("Strict certificate: the tour is not closed.");
 			// Length rounded upward: each computed segment length is within a
 			// relative 4 eps of the exact one (two subtractions, two squares, a
-			// sum and a square root), and every addition is followed by one step up.
+			// sum and a square root), and every addition is followed by one step
+			// up. A segment whose squares would underflow is measured after an
+			// exact scaling by a power of two; scaling back rounds only in the
+			// subnormal range, by less than one step.
 			const double up = std::numeric_limits<double>::infinity(), eps = std::numeric_limits<double>::epsilon();
 			double length = 0;
+			auto length_above = [&](Vector2 d) {
+				const double largest = std::max(std::abs(d.x), std::abs(d.y));
+				int shift = 0;
+				if (largest < 0x1p-500) {
+					shift = std::ilogb(largest);
+					d = {std::ldexp(d.x, -shift), std::ldexp(d.y, -shift)};
+				}
+				const double piece = std::nextafter(std::sqrt(d.x * d.x + d.y * d.y) * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up);
+				return shift ? std::nextafter(std::ldexp(piece, shift), up) : piece;
+			};
 			for (size_t i = 0; i + 1 < result.path.size(); ++i) {
 				const Vector2 d = result.path[i + 1] - result.path[i];
 				// Equal points (the only case with d exactly zero) add nothing:
 				// a zero optimum, as for two touching regions, stays exactly zero.
 				if (d.x == 0 && d.y == 0) continue;
-				const double piece = std::sqrt(d.x * d.x + d.y * d.y);
-				length = std::nextafter(length + std::nextafter(piece * (1 + 4 * eps) + 4 * std::numeric_limits<double>::denorm_min(), up), up);
+				length = std::nextafter(length + length_above(d), up);
 			}
 			// A zero lower bound with a tiny positive tour: when one point lies
 			// exactly in every region, the one-point tour has length zero. The
@@ -3489,6 +3784,12 @@ namespace tpp {
 					if (shapes && (*shapes)[region].general())
 						for (const auto &component : (*shapes)[region].components) add_nearest(component);
 					else add_nearest(input[region]);
+				// Regions that share an area: a point inside it (the vertices above
+				// can all miss by rounding), near the tour or, if they only touch
+				// there, anywhere.
+				if (length <= std::max(1e-9 * divisor, floored_tolerance))
+					for (const double radius : {4 * length, up})
+						if (const auto inner = common_interior_point(input, shapes, origin, radius)) { candidates.push_back(*inner); break; }
 				for (auto point : candidates) {
 					const Polygon single{point, point};
 					bool all = true;

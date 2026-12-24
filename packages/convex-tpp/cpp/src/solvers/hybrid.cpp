@@ -321,7 +321,8 @@ int scaled_dot_sign(const Direction &a,const Direction &b) {
 detail::CycleInterval enclose(const Rational &q) {
     if(q.is_zero())return {};
 #ifdef TPP_USE_GMP_RATIONAL
-    static const bool filtered=detail::cycle_interval_environment();
+    // The rounding mode and flush-to-zero belong to the thread.
+    thread_local const bool filtered=detail::cycle_interval_environment();
     if(filtered) {
         const double d=mpq_get_d(q.backend().data());
         if(std::isfinite(d))return {detail::CycleInterval::down(d),detail::CycleInterval::up(d)};

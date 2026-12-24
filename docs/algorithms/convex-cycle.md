@@ -251,6 +251,17 @@ stage's proved bounds. `float_interval_closed`, `float_polish_closed`,
 the exclusive `timings.interval_proof_seconds` and `timings.polish_seconds`
 describe the stage. The default `max_gap=0` keeps every previous contract.
 
+When it stays open, the sweeps and their rational recovery look for the
+optimum itself, and the last resort is the rational boundary search. That
+search has no bound on its time: it can keep bisecting a piece whose best
+anchored cycle is already longer than the best cycle found (a call on five
+overlapping polygons was still there after 900 s, 2026-12-22). With `max_gap > 0` the
+binary64 boundary search of `boundary_search_gap` therefore runs just before
+it, and the rational one ends (`GapClosed`) once the best proved bounds,
+the binary64 stage's included, are within `max_gap`. With `max_gap = 0`
+nothing changes, and `max_seconds` is the only limit. The pairwise disjoint
+search has no such stop.
+
 ### Steps
 
 1. **Normalization.** Each region is normalized in binary64 to the set that
