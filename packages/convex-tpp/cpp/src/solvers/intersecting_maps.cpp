@@ -882,6 +882,9 @@ private:
 #if defined(TPP_EXPERIMENT_NATIVE_DOUBLE) && !defined(TPP_DIRECTIONAL_FILTERED)
         const Vector2 x=a.external(), y=b.external(), z=q.external();
         if(const auto sign=dyadic_orientation(x,y,z)) return *sign;
+        // A virtual point of the binary64 construction may overflow; its caller
+        // then takes the rational construction.
+        if(!z.is_finite()) throw std::runtime_error("Nonfinite virtual point");
         using Q=tpp::ConvexRational;
         const Q d=(Q(y.x)-Q(x.x))*(Q(z.y)-Q(x.y))-(Q(y.y)-Q(x.y))*(Q(z.x)-Q(x.x));
         return d>0 ? 1 : d<0 ? -1 : 0;
