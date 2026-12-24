@@ -204,6 +204,11 @@ Other runs:
   100 regions, the solver closed 209 in 30 s for 1e-3 and for 1e-6. All 209
   were verified for 1e-3 (90 have points or segments, six have optimum zero), and
   208 for 1e-6 with `--bits 44`; the proof of `84fl417` passed the 30 s limit.
+  On 2026-12-24 the same programs, with 900 s to solve and 7,200 s to prove, added
+  45ts225, 50gil262, 50kroA100, 50rat99 and 100i1500-506 for both values and `84fl417`
+  for 1e-6. The total is 214 for 1e-3 and 214 for 1e-6 (1.5 GB and 3.5 GB compressed),
+  the same 214 that the solver certifies to 1e-6 in 300 s in the run
+  `paper2-dantzig-101a855`, all accepted by both verifiers.
 - *Not covered:* the 96 districts of São Paulo, which the solver did not close to
   1e-3 in about 16 minutes; the two largest maps, not tried because earlier runs of 60
   and 30 minutes left gaps of 12% and 4%; and 26 instances of Birgin and Ertel,
