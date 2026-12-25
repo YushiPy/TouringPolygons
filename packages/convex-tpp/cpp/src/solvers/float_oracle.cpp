@@ -35,7 +35,7 @@ std::optional<Polygon> counter_clockwise(const Polygon &input) {
     while(p.size()>1&&p.front()==p.back())p.pop_back();
     if(p.size()<3)return {};
     double area=0;
-    for(size_t i=0;i<p.size();++i)area+=p[i].cross(p[(i+1)%p.size()]);
+    for(size_t i=1;i+1<p.size();++i)area+=(p[i]-p[0]).cross(p[i+1]-p[0]);
     if(!(std::abs(area)>0))return {};
     if(area<0)std::reverse(p.begin(),p.end());
     return p;

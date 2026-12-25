@@ -1414,10 +1414,23 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
 ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const ConvexRationalPolygons &p,bool refine=true,
         const ConvexRationalPolygon &initial={},double cutoff=std::numeric_limits<double>::infinity(),bool bound_first=false,
         ConvexCycleAnchorChoice choice=ConvexCycleAnchorChoice::FewestVertices,
-        bool straight=true,bool vertex_rebuild=true,bool ends_first=true) {
+        bool straight=true,bool vertex_rebuild=true,bool ends_first=true,
+        double max_gap=0,double lower=0,double upper=std::numeric_limits<double>::infinity(),
+        const std::function<bool()> &before_search={}) {
     const size_t k=p.size();
     const ConvexCycleCertificateGeometry prepared(p);
-    auto solved=[&] {return result.status==ConvexCycleStatus::Optimal||result.status==ConvexCycleStatus::CertifiedBound;};
+    // lower, upper: the best proved bounds, the caller's included. In the
+    // boundary search below, which can take minutes to land on the optimum
+    // itself, they also end the call when they are within max_gap > 0.
+    bool gap_ends=false;
+    auto gap_closed=[&] {
+        if(!gap_ends||result.contacts.empty()||!std::isfinite(upper)||!(upper<=std::nextafter(lower+max_gap,-INFINITY)))return false;
+        result.certificate.lower_bound=std::max(result.certificate.lower_bound,lower);
+        result.status=ConvexCycleStatus::GapClosed;
+        return true;
+    };
+    auto solved=[&] {return result.status==ConvexCycleStatus::Optimal||result.status==ConvexCycleStatus::CertifiedBound||
+                            result.status==ConvexCycleStatus::GapClosed;};
     auto consider=[&](const ConvexRationalPolygon &q) {
         detail::cycle_checkpoint();
         ++result.oracle_calls;++result.certificate_checks;
@@ -1435,6 +1448,10 @@ ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const Conve
            (result.contacts.empty()||c.upper_bound<result.certificate.upper_bound)) {
             result.contacts=q;result.certificate=c;
         }
+        if(c.status==ConvexCycleCertificateStatus::Feasible) {
+            lower=std::max(lower,c.lower_bound);upper=std::min(upper,c.upper_bound);
+            return gap_closed();
+        }
         return false;
     };
     if(bound_first&&detail::cycle_cutoff_promising(p,initial,cutoff)&&consider(initial))return result;
@@ -1451,6 +1468,11 @@ ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const Conve
 
     ConvexRationalPolygons checked;
     if(refine&&detail::prepare_cycle_polygons(p,checked))return tpp_convex_solve_cycle_disjoint(p);
+    gap_ends=max_gap>0;
+    if(gap_closed())return result;
+    // The caller's own way of closing the gap: true ends the call, with the
+    // contacts and bounds kept by the caller.
+    if(gap_ends&&before_search&&before_search()){result.status=ConvexCycleStatus::GapClosed;return result;}
 
     // A containing polygon need not have an optimal boundary contact. The
     // general search visits every boundary; prefix/suffix visits at x are free.
@@ -1553,7 +1575,7 @@ ConvexCycleResult tpp_convex_solve_cycle(const ConvexRationalPolygons &input,con
     ConvexCycleResult result;
     const InstrumentScope instrument(options);
     return instrument.finish(detail::run_cycle_execution(result,options,[&]() -> ConvexCycleResult {
-    if(input.size()<2||std::isnan(options.lower_bound_cutoff))return {};
+    if(input.size()<2||std::isnan(options.lower_bound_cutoff)||std::isnan(options.max_gap)||std::isnan(options.known_lower_bound))return {};
     if(!options.initial_contacts.empty()&&options.initial_contacts.size()!=input.size())return {};
     ConvexRationalPolygons normalized;
     try {detail::prepare_cycle_polygons(input,normalized,false);}
@@ -1561,7 +1583,7 @@ ConvexCycleResult tpp_convex_solve_cycle(const ConvexRationalPolygons &input,con
         result.diagnostic=error.what();return result;
     }
     try {return solve_intersecting_cycle(result,normalized,options.refine_contacts,options.initial_contacts,options.lower_bound_cutoff,options.bound_first,
-        options.anchor_choice,options.straight_anchor,options.straight_anchor,options.anchor_ends_first);}
+        options.anchor_choice,options.straight_anchor,options.straight_anchor,options.anchor_ends_first,options.max_gap,options.known_lower_bound);}
     catch(const std::exception &error) {
         result.status=ConvexCycleStatus::OracleFailure;
         result.diagnostic=error.what();return result;
@@ -1582,8 +1604,9 @@ ConvexCycleResult tpp_convex_solve_cycle(const std::vector<std::vector<Vector2>>
 namespace {
 // The exact path: binary64 construction whose candidates pass the exact
 // certificate, with counted rational recoveries and the boundary search.
+bool float_first_boundary_search(ConvexCycleDoubleResult &,const std::vector<std::vector<Vector2>> &,const ConvexCycleDoubleOptions &);
 ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result,
-        const std::vector<std::vector<Vector2>> &input,const ConvexCycleDoubleOptions &options) {
+        const std::vector<std::vector<Vector2>> &input,const ConvexCycleDoubleOptions &options,double known_lower) {
     ConvexRationalPolygons normalized;
     std::vector<std::vector<Vector2>> binary_regions;
     std::optional<ConvexCycleCertificateGeometry> prepared;
@@ -1649,9 +1672,22 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             result.rational_bisection_probes+=recovered.bisection_probes;
             result.rational_closed_form_steps+=recovered.closed_form_steps;
         };
+        // Before the rational boundary search, which has no bound on its time,
+        // the binary64 one: its interval proofs also bound cycles with
+        // coincident contacts, where the certificate's own bound is often 0.
+        bool float_closed=false;
+        auto float_search=[&] {
+            ConvexCycleDoubleResult fast;
+            if(!float_first_boundary_search(fast,input,options)||fast.status!=ConvexCycleStatus::GapClosed)return false;
+            result.contacts=std::move(fast.contacts);result.certificate=fast.certificate;result.active_features.clear();
+            result.status=result.certificate.lower_bound>=options.lower_bound_cutoff?ConvexCycleStatus::CertifiedBound:ConvexCycleStatus::GapClosed;
+            return float_closed=true;
+        };
         try {
             recovered=solve_intersecting_cycle(recovered,normalized,options.refine_contacts,warm,options.lower_bound_cutoff,options.bound_first,
-                options.anchor_choice,options.straight_anchor,options.straight_anchor,options.anchor_ends_first);
+                options.anchor_choice,options.straight_anchor,options.straight_anchor,options.anchor_ends_first,
+                method?0:options.max_gap,std::max(known_lower,result.contacts.empty()?0:result.certificate.lower_bound),
+                result.contacts.empty()?INFINITY:result.certificate.upper_bound,float_search);
         } catch(const detail::CycleInterrupted &) {
             count();
             if(recovered.certificate.status==ConvexCycleCertificateStatus::Feasible||
@@ -1661,6 +1697,16 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
         }
         count();
         result.certificate_cutoff_skips+=recovered.certificate_cutoff_skips;
+        if(float_closed)return true;
+        if(recovered.status==ConvexCycleStatus::GapClosed) {
+            std::vector<Vector2> q;for(const auto &v:recovered.contacts)q.push_back(v.external());
+            if(consider(q))return true;
+            if(result.contacts.empty())return false;
+            result.certificate.lower_bound=std::max(result.certificate.lower_bound,recovered.certificate.lower_bound);
+            result.status=result.certificate.lower_bound>=options.lower_bound_cutoff?ConvexCycleStatus::CertifiedBound:
+                certificate_closes_gap(result.certificate,options.max_gap)?ConvexCycleStatus::GapClosed:ConvexCycleStatus::FloatingPointLimit;
+            return true;
+        }
         if(recovered.status!=ConvexCycleStatus::Optimal&&recovered.status!=ConvexCycleStatus::CertifiedBound){result.diagnostic=recovered.diagnostic;return false;}
         if(method&&recovered.status==ConvexCycleStatus::Optimal) {
             result.method_step=3;result.exact_contacts=recovered.contacts;result.exact_certificate=recovered.certificate;
@@ -2363,7 +2409,7 @@ ConvexCycleDoubleResult tpp_convex_solve_cycle_double(const std::vector<std::vec
         if(stage.status==ConvexFloatOracleStatus::Open)float_lower=stage.lower_bound;
     }
     try {
-        auto out=solve_cycle_double_exact(result,input,options);
+        auto out=solve_cycle_double_exact(result,input,options,float_lower);
         // A proved bound of the same constraints; it never promotes Optimal.
         if(float_lower>out.certificate.lower_bound&&out.status!=ConvexCycleStatus::Optimal) {
             out.certificate.lower_bound=float_lower;

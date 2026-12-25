@@ -207,12 +207,16 @@ namespace tpp {
         // Optional file with the open subtrees (sequences and bounds) and the
         // incumbent, written every checkpoint_interval_seconds while subtrees
         // are finished and at the end, and removed once the gap closes. When it
-        // exists and matches this instance, the search resumes from it.
+        // exists and matches this instance, the search resumes from it. After a
+        // subtree thread throws, no checkpoint is written: the last one stays.
         std::string checkpoint_file;
         double checkpoint_interval_seconds = 600;
         // Internal: set by the solver for its subtree threads.
         std::shared_ptr<UnorderedSubtreeWork> subtree_work;
         size_t subtree_worker = 0;
+        // Tests only: called at named points of the subtree threads (with the
+        // worker) and of the checkpoints; it may throw there to inject a fault.
+        std::function<void(const char *, size_t)> subtree_fault;
         // Frontier sequences only. Packed automatically selects 8/16/32/64-bit
         // indices; Deltas retains insertion/piece changes in a recycled arena.
         UnorderedSequenceStorage sequence_storage = UnorderedSequenceStorage::Packed;

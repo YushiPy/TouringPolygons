@@ -10,9 +10,13 @@
 #include <atomic>
 #include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <new>
 #include <thread>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <iostream>
 #include <numeric>
@@ -863,6 +867,150 @@ void subtree_threads() {
     require(checkpoint_resumes>0,"Some capped searches resumed from their checkpoints");
     std::filesystem::remove_all(directory);
 }
+// A subtree thread that throws loses its open nodes. No checkpoint may be
+// written after that: the file stays the last good one, and resuming it closes
+// at the optimum. Faults are injected at every point where a thread holds
+// nodes that the shared state does not, in one and in two threads, and in the
+// middle of a checkpoint's own write.
+size_t fault_checks=0;
+std::string file_bytes(const std::string &file) {
+    std::ifstream in(file,std::ios::binary);
+    return {std::istreambuf_iterator<char>(in),std::istreambuf_iterator<char>()};
+}
+void failed_subtree_threads() {
+    const auto directory=std::filesystem::temp_directory_path()/
+        ("tpp-fault-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto file=(directory/"fault.ckpt").string();
+    std::mt19937 rng(91222);std::uniform_int_distribution<int> coord(0,30);
+    const std::vector<std::string> points={"expand","donate","copy","acknowledge","acknowledged","release","leave","left","write"};
+    std::map<std::string,size_t> injected;
+    for(size_t trial=0;trial<4;++trial) {
+        Polygons p;
+        for(size_t i=0;i<10;++i)p.push_back(box(coord(rng),coord(rng),1+rng()%3,1+rng()%2));
+        tpp::UnorderedTppSolveOptions exact;exact.max_frontier_bytes=0;exact.relative_gap=1e-9;
+        const auto reference=tpp::tpp_nonconvex_tspn_solve(p,exact);
+        require(reference.exact,"Fault injection: the reference closes");
+        // A poor initial tour, so that lost nodes would change the result.
+        Polygon poor;for(const auto &region:p)poor.push_back(region[0]);
+        poor.push_back(poor.front());
+        for(const auto &point:points)for(const size_t failures:{size_t(1),size_t(2)}) {
+            if(point=="write"&&failures>1)continue;
+            const bool leaving=point=="release"||point=="leave"||point=="left";
+            auto options=exact;options.max_frontier_bytes=1;options.subtree_threads=3;options.initial_path=poor;
+            options.cycle_lazy=options.lazy_oracles=true;
+            options.checkpoint_file=file;options.checkpoint_interval_seconds=1e-6;
+            if(leaving)options.max_calls=std::max<size_t>(20,reference.calls);
+            std::atomic<size_t> left_to_fail{failures},attempts{0};
+            std::atomic<bool> good{false},faulted{false};
+            bool late=false,wrote_late=false;std::string last;
+            options.subtree_fault=[&](const char *name,size_t) {
+                const std::string here=name;
+                if(here=="checkpoint") { late=faulted;attempts+=late; }
+                if(here=="written") { wrote_late|=late;last=file_bytes(file);good=true; }
+                if(here=="expand") {
+                    // Slow enough for some checkpoints, and after a fault the
+                    // surviving threads wait for the next attempt.
+                    std::this_thread::sleep_for(std::chrono::microseconds(300));
+                    for(int k=0;k<200&&faulted&&attempts<2;++k)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                }
+                if(here==point&&good) {
+                    size_t count=left_to_fail;
+                    while(count&&!left_to_fail.compare_exchange_weak(count,count-1));
+                    if(count) { faulted=true;throw std::bad_alloc(); }
+                }
+            };
+            std::filesystem::remove(file);
+            bool failed=false;
+            try { tpp::tpp_nonconvex_tspn_solve(p,options); } catch(const std::bad_alloc &) { failed=true; }
+            require(failed==faulted,"Fault injection: the run reports the failed thread");
+            if(!failed)continue;
+            // A thread that throws after leaving its nodes lost none of them.
+            require(point=="left"||!wrote_late,"Fault injection: no checkpoint after a failed thread ("+point+")");
+            require(!last.empty()&&file_bytes(file)==last,"Fault injection: the last good checkpoint stays ("+point+")");
+            require(!std::filesystem::exists(file+".tmp"),"Fault injection: no partial checkpoint is left");
+            auto resume=options;resume.subtree_fault=nullptr;resume.initial_path.reset();resume.checkpoint_interval_seconds=600;
+            resume.max_calls=std::numeric_limits<size_t>::max();
+            const auto resumed=tpp::tpp_nonconvex_tspn_solve(p,resume);
+            require(resumed.checkpoint_resumed&&resumed.exact&&covered(resumed.path,p)
+                &&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound)
+                &&resumed.lower_bound<=reference.upper_bound,"Fault injection: the resumed search closes at the optimum ("+point+")");
+            ++injected[point];++fault_checks;
+        }
+    }
+    for(const auto &point:points)require(injected[point]>0,"Fault injection: no fault reached "+point);
+    std::filesystem::remove_all(directory);
+}
+// A checkpoint stores convex pieces as indices. A resume that would number them
+// differently (holes kept or filled, vertices merged with another tolerance,
+// another decomposition), a file of an older format and a damaged file are
+// refused; the unchanged search resumes and closes.
+size_t checkpoint_refusals=0;
+void checkpoint_identity() {
+    const auto directory=std::filesystem::temp_directory_path()/
+        ("tpp-identity-tests-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(directory);
+    const auto file=(directory/"identity.ckpt").string();
+    std::mt19937 rng(91223);std::uniform_int_distribution<int> coord(0,24);
+    size_t decomposed=0;
+    for(size_t trial=0;trial<6;++trial) {
+        std::vector<tpp::TspnRegion> regions;
+        for(size_t i=0;i<9;++i) {
+            const double x=coord(rng),y=coord(rng);
+            if(i%3==0)regions.push_back({{box(x,y,8,8),{box(x+1,y+1,6,6)}}});  // a frame
+            else regions.push_back({{Polygon{{x,y},{x+6,y},{x+6,y+1},{x+1,y+1},{x+1,y+6},{x,y+6}},{}}});  // an L
+        }
+        tpp::UnorderedTppSolveOptions exact;exact.max_frontier_bytes=0;exact.relative_gap=1e-9;
+        const auto reference=tpp::tpp_nonconvex_tspn_solve_regions(regions,exact);
+        require(reference.exact,"Checkpoint identity: the reference closes");
+        auto options=exact;options.max_frontier_bytes=1;options.subtree_threads=2;options.checkpoint_file=file;
+        options.max_calls=std::max<size_t>(3,reference.calls/2);
+        std::filesystem::remove(file);
+        if(tpp::tpp_nonconvex_tspn_solve_regions(regions,options).exact)continue;
+        const auto saved=file_bytes(file);
+        options.max_calls=std::numeric_limits<size_t>::max();
+        auto refused=[&](const tpp::UnorderedTppSolveOptions &changed,const std::string &what) {
+            const auto before=file_bytes(file);
+            bool thrown=false;
+            try { tpp::tpp_nonconvex_tspn_solve_regions(regions,changed); } catch(const std::exception &) { thrown=true; }
+            require(thrown,"Checkpoint identity: refused with "+what);
+            require(file_bytes(file)==before,"Checkpoint identity: a refused file is not touched");
+            ++checkpoint_refusals;
+        };
+        auto holes=options;holes.region_hole_removal=false;refused(holes,"holes kept");
+        auto tolerance=options;tolerance.feasibility_tolerance*=2;refused(tolerance,"another tolerance");
+        auto store=[&](const std::string &bytes) { std::ofstream(file,std::ios::binary)<<bytes; };
+        for(const char format:{'1','2'}) { auto old=saved;old[7]=format;store(old);refused(options,"an older format"); }
+        for(size_t k=0;k<8;++k) { auto damaged=saved;damaged[8+(rng()%(saved.size()-8))]^=char(1<<(rng()%8));store(damaged);refused(options,"a damaged file"); }
+        store(saved.substr(0,saved.size()-3));refused(options,"a truncated file");
+        // Another hash of the pieces of every decomposed region, with a valid checksum.
+        auto other=saved;uint64_t points=0;std::memcpy(&points,&saved[62],8);
+        const size_t hashes=62+8+16*points+8;bool any=false;
+        for(size_t j=0;j<regions.size();++j) {
+            uint64_t hash=0;std::memcpy(&hash,&other[hashes+8*j],8);
+            if(hash) { hash^=2;any=true;std::memcpy(&other[hashes+8*j],&hash,8); }
+        }
+        uint64_t checksum=1469598103934665603ULL;
+        for(size_t i=8;i+8<other.size();++i) { checksum^=static_cast<unsigned char>(other[i]);checksum*=1099511628211ULL; }
+        std::memcpy(&other[other.size()-8],&checksum,8);
+        if(any) {
+            // Refused if an open node names a piece; otherwise no index is used.
+            store(other);bool thrown=false;
+            try {
+                const auto resumed=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+                require(resumed.exact&&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound),
+                    "Checkpoint identity: a resume without named pieces closes at the optimum");
+            } catch(const std::invalid_argument &) { thrown=true; }
+            decomposed+=thrown;checkpoint_refusals+=thrown;
+        }
+        store(saved);
+        const auto resumed=tpp::tpp_nonconvex_tspn_solve_regions(regions,options);
+        require(resumed.checkpoint_resumed&&resumed.exact&&std::abs(resumed.upper_bound-reference.upper_bound)<=1e-8*(1+reference.upper_bound),
+            "Checkpoint identity: the unchanged search resumes and closes at the optimum");
+    }
+    require(decomposed>0,"Checkpoint identity: another numbering of the pieces is refused");
+    std::filesystem::remove_all(directory);
+}
 // Holes and disconnected regions (docs/algorithms/tspn.md).
 using Regions=std::vector<tpp::TspnRegion>;
 double signed_area(const Polygon &ring) {
@@ -1115,10 +1263,183 @@ void strict_certificate() {
     const auto r=tpp::tpp_nonconvex_tspn_solve(far,loose);
     for(const auto &region:far)require(path_meets_region(r.path,region),"Strict: a loose tolerance still meets every region exactly");
 }
+// The strict certificate's detours split a segment of the tour at a rounded
+// point, which can lose a region that the whole segment only touched. The
+// repair must go on until every region is met. Two reduced cases that used to
+// end with "a region is not met exactly", then rotated instances with many
+// aligned vertices, where the same happened about twice in a thousand.
+void strict_detours_keep_regions() {
+    tpp::UnorderedTppSolveOptions options;options.max_calls=60;options.absolute_gap=0;options.relative_gap=1e-3;
+    auto check=[&](const Polygons &p) {
+        const auto r=tpp::tpp_nonconvex_tspn_solve(p,options);
+        for(const auto &region:p)require(tpp::unordered_detail::path_meets_region(r.path,region),"Strict detours: every region met exactly");
+        double length=0;for(size_t i=0;i+1<r.path.size();++i)length+=r.path[i].distance_to(r.path[i+1]);
+        require(r.path.front()==r.path.back()&&r.lower_bound<=r.upper_bound&&r.upper_bound>=length,"Strict detours: a closed tour within its bounds");
+    };
+    check({
+        {{1931.0649286705143,1274.9413711711115},{1963.3914542366329,1258.8169876224899},{1944.4360593551926,1273.8400700255343}},
+        {{1409.7827470566767,655.55386150376421},{1443.0270235774433,650.57208685904129},{1432.1118686017007,672.41174122825305}},
+        {{1298.6719194202983,723.04003773237423},{1337.5820788137969,735.09198761496702},{1338.030797871626,770.50453696130955}},
+        {{1223.4584360972112,768.72298779481775},{1207.7698118616063,785.27191735518466},{1185.8516944356679,791.56446282603963}},
+        {{1633.7137996776858,519.5432601814889},{1644.185260098388,521.37315544014859}},
+        {{1690.9366060426191,952.7886299567715},{1716.5775662663987,937.21489698093842},{1777.8342493046755,1038.069340527805},{1752.1932890808957,1053.6430735036381}},
+        {{1595.6167014768175,1244.6843575609391},{1619.7948668237964,1244.0391285673679}},
+        {{1988.7780915747721,1005.8871185981657},{2082.6968744207661,1089.2433554897568}}});
+    check({
+        {{1630.9011711075912,954.46163913993291},{1646.956128236694,901.85709226817789},{1762.6861313545551,937.17799795220424},{1746.631174225452,989.78254482395914}},
+        {{1700.667257541329,725.87097182448849},{1808.137453257091,685.48338669222505}},
+        {{1818.5982153623759,339.46666389377901},{1840.1867684743274,311.55278966370395},{1845.7203644571759,336.2434623053839}},
+        {{1046.5246878403057,813.74871932032283},{1037.6369729306093,849.72104929328907},{1024.9234727938763,884.52574602050231}},
+        {{1357.496356881818,479.98739583670522},{1383.6625114417623,395.96607499761632},{1367.0154469907654,452.22354581654076}},
+        {{1691.0342832638676,757.43369994754141},{1792.137893631477,826.97548573590461},{1669.4330682174382,828.21072664772089}},
+        {{984.25890014416882,332.61778944511769},{1097.6977276552448,265.82233740747995}},
+        {{1287.349044776849,24.680516243997886},{1343.2518613000595,-28.308870474214359},{1366.5582497126672,25.504913729015357}}});
+    std::mt19937_64 rng(91224);std::uniform_real_distribution<double> unit(0,1);
+    for(size_t trial=0;trial<1500;++trial) {
+        const double angle=6.28*unit(rng),c=std::cos(angle),s=std::sin(angle),offset=double(rng()%3)*1e3*unit(rng);
+        auto at=[&](double x,double y) { return Vector2{x*c-y*s+offset,x*s+y*c+offset}; };
+        Polygons p;
+        for(size_t i=0,n=5+rng()%30;i<n;++i) {
+            const double x=double(rng()%1000),y=200*double(rng()%5),w=double(1+rng()%125),h=double(1+rng()%125);
+            switch(rng()%3) {
+                case 0:p.push_back({at(x,y),at(x+w,y),at(x+w,y+h),at(x,y+h)});break;
+                case 1:p.push_back({at(x,y),at(x+w,y+h/2),at(x+w/3,y+h)});break;
+                default:p.push_back({at(x,y),at(x+w,y+h)});
+            }
+        }
+        check(p);
+    }
+}
+// Found by comparing the solver with brute force on small random instances
+// (2026-12): each case below used to end with a wrong or uncertified result.
+void brute_force_regressions() {
+    using tpp::unordered_detail::path_meets_region;
+    auto length_of=[](const Polygon &path) {
+        long double total=0;
+        for(size_t i=0;i+1<path.size();++i)total+=std::hypot((long double)path[i+1].x-path[i].x,(long double)path[i+1].y-path[i].y);
+        return total;
+    };
+    auto options=[](double absolute,double relative) {
+        tpp::UnorderedTppSolveOptions o;o.absolute_gap=absolute;o.relative_gap=relative;return o;
+    };
+    auto expect=[&](const Polygons &p,const tpp::UnorderedTppSolveOptions &o,double optimum,const std::string &name) {
+        const auto r=tpp::tpp_nonconvex_tspn_solve(p,o);
+        for(const auto &region:p)require(path_meets_region(r.path,region),name+": every region met exactly");
+        require(r.upper_bound>=length_of(r.path)&&r.lower_bound<=r.upper_bound,name+": the bounds enclose the tour");
+        require(std::abs(r.upper_bound-optimum)<=1e-5*optimum&&r.upper_bound-r.lower_bound<=1e-3*r.upper_bound,name+": the optimum");
+        return r;
+    };
+    // Disjoint collinear segments whose cross product rounds to a nonzero
+    // value do not touch, whatever the evaluation order or FMA contraction.
+    std::mt19937_64 rng(1222);std::uniform_real_distribution<double> unit(0,1);
+    for(size_t trial=0;trial<20000;++trial) {
+        const double k=double(1+rng()%9),l=double(rng()%9),scale=trial%2?.1:1;
+        auto at=[&](double t){return Vector2{k*t*scale,l*t*scale};};
+        const Polygon path{at(6),at(9)},segment{at(0),at(3)};
+        const double distance=3*scale*std::hypot(k,l);
+        require(std::abs(tpp::unordered_detail::contact(path,segment,0).distance-distance)<=1e-12*distance,"Collinear: segment contact");
+        // A triangle beside the line, touching it along its first edge.
+        const Polygon triangle{at(0),at(3),at(2)+Vector2{-l,k}*.3*scale};
+        require(std::abs(tpp::unordered_detail::contact(path,triangle,0).distance-distance)<=1e-9*distance,"Collinear: polygon contact");
+        require(tpp::segment_segment_intersection_safe(at(6),at(9),at(0),at(3)).x==std::numeric_limits<double>::infinity(),
+            "Collinear: no intersection point");
+    }
+    const auto gap=options(0,1e-3);
+    require(expect({{{6,6}},{{9,9}},{{0,0},{3,3},{2,4}}},gap,12*std::sqrt(2.),"Collinear").exact,"Collinear: certified");
+    // The nearest vertex is about 1e-16 from the tour, but the perpendicular
+    // steps first cross the region at its far edge.
+    require(expect({
+        {{6.837676780254314,1.2935012128264933},{5.311168378645709,1.996587582408487},{5.6449188975315305,1.5508989132586215},{4.9038500649873225,0.9947040151038428},{5.463845138278294,0.7780308616952285},{5.288098562988845,0.4117149712710596}},
+        {{5.166995258862652,3.9869497525308866},{4.620301985214528,3.332604604262415},{4.679866061173844,3.0157493366368726},{5.941397405997895,3.246709707552275}},
+        {{3.4847211577284716,0.061319724560348905},{4.146172319690272,0.6154711442270465},{2.718426929289222,0.43855381830910006},{1.902387583572912,-0.35132570921330236},{2.586584313665081,-0.5540080676708795}},
+        {{3.8832250108768167,5.48647142813891},{3.761555923785824,5.609319546264999},{3.704670106194885,5.228084908746795},{3.41690891346207,5.23597206632354},{3.326581467322412,5.01084320013469},{3.937633862632782,4.962629964423847}},
+        {{4.567347401001824,1.2109912320099212},{3.956836281425058,0.8857769482415713},{4.463935631985238,0.42235399087320913},{4.580914996392982,0.5320435814495958}},
+        {{4.116127004179238,4.340607898187726},{3.9936787014703974,4.4021910535771145},{3.82560947537019,4.684517419135766},{3.3485761909783727,4.527636182823279},{3.104650955471083,4.083891744570093}}},
+        gap,9.316429990483,"Detour at a vertex").exact,"Detour at a vertex: certified");
+    // The same at a region with a hole, whose hole's boundary is the nearest.
+    const Regions holed{{{box(-5,-5,10,10),{box(-3,-3,6,6)}}},
+        {{{{-0.8929820536716169,-0.7164040818547699},{-0.12702442858743623,-0.7164040818547699}},{}},
+         {{{-0.5813846618483086,-0.18687384288044273},{-0.5711923314648681,-0.34189854104815115},{-0.12602159424411444,-0.3999240733858558}},{}},
+         {{{8.139717593454373,8.07333995418531},{7.772079553105191,8.12413053834806},{8.005468060117677,7.794351815789444}},{}}},
+        {{{{0.8115253469504722,-0.13044034229357426}},{}}}};
+    const auto holed_result=tpp::tpp_nonconvex_tspn_solve_regions(holed,gap);
+    require(holed_result.exact&&std::abs(holed_result.upper_bound-6.2968322)<=1e-5,"Detour at a hole's vertex");
+    // Lengths at any scale: squares that underflow, coordinates whose rounding
+    // exceeds the tolerance, and coordinates whose squares overflow (refused).
+    for(const double scale:{1e-310,1e-300,1e-170,1e-159,1e-100,1e-8,1.,1e9,1e100,1e150}) {
+        auto at=[&](double x,double y,double w,double h) {return box(x*scale,y*scale,w*scale,h*scale);};
+        const auto r=tpp::tpp_nonconvex_tspn_solve({at(0,0,1,1),at(3,0,1,1),at(1.5,3,1,1)},options(0,1e-3));
+        require(r.upper_bound>=length_of(r.path)&&r.upper_bound>0&&r.lower_bound<=r.upper_bound,"Scale: a valid upper bound");
+        // The feasibility tolerance is in input units: far below it, the search
+        // may stop short of the gap, with valid bounds.
+        require(scale<1||(r.exact&&std::abs(r.upper_bound/scale-2-2*std::sqrt(5.))<1e-2),"Scale: certified");
+    }
+    for(const double scale:{1e155,1e160,1e200,1e300}) {
+        bool refused=false;
+        try {tpp::tpp_nonconvex_tspn_solve({box(0,0,scale,scale),box(3*scale,0,scale,scale),{{5*scale,5*scale}}});}
+        catch(const std::invalid_argument &) {refused=true;}
+        require(refused,"Scale: coordinates above the limit are refused");
+    }
+    const Polygons far{{{2877080168.4689317,1651203641.6104772},{130827974.0203695,2112839224.0665698},{1181741229.5495036,297933779.8158082},{2563189735.370303,795770423.9980121}},
+        {{5487017824.0808,3912956201.5244446},{5405362147.01665,4198384107.250666},{4965685080.453344,3691160222.9169664},{5612672458.449093,3404621126.5569096},{5776421174.304933,3181646617.490637}},
+        {{1018969252.6091474,4127977592.404887},{556550549.1140503,4407240032.253108},{-147059309.02960485,4448301293.336359},{-55965593.12154281,4149596458.865867},{323323655.7865064,4091574764.324471},{338999419.97455853,4013992947.3063054},{709373316.1806254,3945211520.0280046}},
+        {{5405086491.702208,1464470171.2206693},{4112888310.9793735,586864476.0950186}},
+        {{5126195605.982904,1391216092.3474214},{5059134402.916334,1537011392.845199},{3896874550.082977,1575817035.3173492},{4922228071.71796,444377426.30617636}}};
+    for(const bool strict:{true,false}) {
+        auto o=options(1e-7,1e-9);o.strict_certificate=strict;
+        const auto r=tpp::tpp_nonconvex_tspn_solve(far,o);
+        require(r.exact&&std::abs(r.upper_bound-11723499005.8884)<1,"Coordinates near 1e9: certified");
+        o.initial_path=r.path;
+        require(tpp::tpp_nonconvex_tspn_solve(far,o).exact,"Coordinates near 1e9: the tour is accepted as an initial path");
+    }
+    // Two regions that share an area, met by the tour at two points an ulp apart.
+    const auto common=tpp::tpp_nonconvex_tspn_solve({
+        {{1.6872664492109977,0.6931069781752004},{0.4338800120238029,0.6568458905917779},{0.6762336252020067,0.36143434427671906},{1.4971942907481237,0.14622194426919066},{2.0390535024031515,0.1554780258799573}},
+        {{2.8731356703057593,0.6127172467443153},{0.8081094292902236,0.23044924427591557},{2.822810007117557,0.137195742945094}}},gap);
+    require(common.exact&&common.upper_bound==0,"A shared area: a tour of length zero");
+    // The same far from the origin, and with the shared area away from the tour,
+    // which found two components that only touch.
+    const auto shifted=tpp::tpp_nonconvex_tspn_solve({{{1e9+.1,-1e9},{1e9+4.3,-1e9+.7},{1e9+2.2,-1e9+3.1}},{{1e9+1.1,-1e9+.3},{1e9+5.7,-1e9+1.9},{1e9+.9,-1e9+4.7}}},gap);
+    require(shifted.exact&&shifted.upper_bound==0,"A shared area far from the origin");
+    const auto elsewhere=tpp::tpp_nonconvex_tspn_solve_regions({
+        {{{{1.608383447841866,3.3957676510362163},{1.3199328082948576,4.233915611868551}},{}},
+         {{{2.166139282147391,4.9872089591709425},{0.8113338074775716,4.851116515717253},{2.1187142146292253,4.888743913251073}},{}},
+         {{{4.71515351843313,5.780494614280475},{3.7251669150786784,5.877466848552924},{3.961354281149413,5.053393111804036},{4.4714098738387,5.101095461740537}},{}}},
+        {{{{3.142127572672398,6.396402302602394},{1.4220445931661085,7.854868456162572},{0.316875377695242,4.900878651815165}},{}},
+         {{{3.63099687109022,4.530804394178116},{2.8299488030664524,5.211321426366866},{1.6271796737811162,5.283537526485995},{1.2873770032817737,4.941048032637456},{1.1817092398580222,3.61106477489844}},{}}}},gap);
+    require(elsewhere.exact&&elsewhere.upper_bound==0,"A shared area away from the tour");
+    // Zero gaps: a leaf solved to rounding must not end the search while other
+    // nodes have lower bounds far below its tour (here 31.3 against 35.8).
+    const Polygons aligned{{{22,11}},{{6,3},{10,5}},{{22,11},{26,13},{25,15}},{{12,6},{14,7}},{{2,1},{8,4}},{{24,12},{30,15},{29,17}}};
+    using Strategy=tpp::UnorderedSearchStrategy;
+    for(const auto &[strategy,bytes,threads]:{std::tuple{Strategy::BestBoundDive,size_t(4)<<30,size_t(1)},
+            {Strategy::DfsBfs,size_t(4)<<30,size_t(1)},{Strategy::BestBoundDive,size_t(1),size_t(1)},{Strategy::BestBoundDive,size_t(1),size_t(2)}}) {
+        auto o=options(0,0);
+        o.search_strategy=strategy;o.max_frontier_bytes=bytes;o.subtree_threads=threads;
+        const auto r=expect(aligned,o,16*std::sqrt(5.),"Zero gaps");
+        require(r.upper_bound-r.lower_bound<=1e-11*r.upper_bound,"Zero gaps: every node searched");
+    }
+    // One oracle call whose rational boundary search bisected without end on a
+    // piece without the optimum: a requested gap now ends it.
+    const Polygons stalled{
+        {{-0x1.854da156e9a81p-3,-0x1.56ffdf96a546ep-4},{-0x1.54230977f9b06p-3,-0x1.fbdd08a1c3294p-4},{0x1.250df3f3a642dp-4,-0x1.fffffffffffffp-2},{0x1.702b0a1062303p-3,-0x1.b1b37ae54aa27p-2},{0x1.937ed6197600ap-2,0x1.dc3b98877ccdfp-3}},
+        {{-0x1.093a8fb9d6b37p-2,-0x1.60dee68be0a58p-4},{-0x1.29ba40e1b5f7bp-4,-0x1.a8286441d86d6p-3},{0x1.5d2b23f9c19bbp-2,-0x1.6b3bc6487aa01p-6},{0x1.c20a2813a81p-3,0x1.3d3fb66a98396p-2}},
+        {{0x1.fa9882a481221p-4,0x1p-1},{0x1.8bab7a0e65466p-3,-0x1.5eb6e264c971cp-2},{0x1.728f7fc692434p-2,-0x1.2ae2b1dc497b6p-2},{0x1.e4e36998649ap-2,-0x1.34a736551fd14p-4}},
+        {{-0x1.e4e369986499fp-2,0x1.57e16f4105964p-6},{-0x1.093feb3372b9cp-2,-0x1.80848d9481203p-2},{0x1.c26158aac187ap-3,-0x1.15cb451f716edp-2},{-0x1.3ba89bcd32ecfp-4,0x1.de678758e9306p-4}},
+        {{0x1.3da919d93d49dp-9,-0x1.dfb76d555236dp-4},{0x1.48e2f8f5e0824p-2,-0x1.b87938189810cp-4},{0x1.2aba2df314d4ap-2,0x1.45870f2124d97p-4}}};
+    tpp::ConvexCycleDoubleOptions call;call.max_gap=6.48823e-9;call.max_seconds=20;
+    const auto closed=tpp::tpp_convex_solve_cycle_double(stalled,call);
+    require(closed.status==tpp::ConvexCycleStatus::GapClosed||closed.status==tpp::ConvexCycleStatus::Optimal,"Oracle call: the requested gap ends it");
+    require(closed.certificate.upper_bound-closed.certificate.lower_bound<=call.max_gap,"Oracle call: within the gap");
+}
 int main() {
     try {
         frontier_budget();
         subtree_threads();
+        failed_subtree_threads();
+        checkpoint_identity();
+        strict_detours_keep_regions();
+        brute_force_regressions();
         memo_cycle_keys();
         cycle_relaxation_interruptions();
         cycle_proposal_bound_contract();
@@ -1177,6 +1498,6 @@ int main() {
         bool rejected=false;try {tpp::tpp_nonconvex_tspn_solve({box(0,0)},bad);}catch(const std::invalid_argument&){rejected=true;}
         require(rejected,"Open supplied tour rejected");
         std::cout<<"TSPN tests passed: "<<cases<<" exhaustive cases with 1 and 2 threads, "<<interrupted<<" interrupted searches, "
-                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap) and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
+                 <<portfolio_cases<<" portfolios, "<<portfolio_limited<<" shared-budget searches, "<<decomposed<<" decomposition cases, "<<parallel_batches<<" concurrent oracle batches, 240 arbitrary-hint plus 240 inherited-dual checks; 1026 optimization/call-cap comparisons, "<<multi_insertion_checks<<" multi-insertion bound checks, "<<frontier_budget_checks<<" frontier-budget searches, "<<subtree_checks<<" subtree-thread searches, "<<checkpoint_resumes<<" checkpoint resumes ("<<loose_resumes<<" from a 1% gap), "<<fault_checks<<" faults injected in subtree threads, "<<checkpoint_refusals<<" checkpoints refused and 38 combined concurrency checks; 200 decompositions with holes and "<<region_cases<<" exhaustive region cases ("<<region_decompositions<<" decomposing, "<<region_hole_fills<<" holes filled).\n";
     } catch(const std::exception &e){std::cerr<<e.what()<<'\n';return 1;}
 }

@@ -8,6 +8,10 @@ namespace tpp {
 		std::vector<Vector2> path;
         std::vector<Vector2> binary_dual;
 		double lower_bound = 0;
+		// Above the optimum. With used_rational it is the length of the exact
+		// rational contacts, and path, their rounding to binary64, can be longer
+		// by a few units in the last place of the coordinates: measure path itself
+		// before reporting it as a tour.
 		double upper_bound = 0;
 		bool used_fallback = false;
 		bool used_interval_bounds = false;

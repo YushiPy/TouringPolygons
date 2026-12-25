@@ -24,6 +24,30 @@ namespace {
 			: std::clamp((point - edge.start).dot(edge.direction) / edge.squared, 0.0, 1.0));
 	}
 
+	// The first crossing of the segment with the edges, as a rate along it, or
+	// infinity. The scans below look for crossings in binary64 and call this
+	// only when they find one. For parallel or nearly parallel lines the cross
+	// products are rounding noise, and the rates of disjoint segments can fall
+	// in [0, 1]; hence the exact test. Segments that do not cross are at the
+	// distance of an endpoint, which the scans measure. Within the noise the
+	// rate means nothing, and segments that do meet have an endpoint within
+	// rounding of the other one, so those are left to the endpoints too.
+	template<class EdgeAt>
+	[[gnu::noinline]] double confirmed_crossing(const ContactEdge &segment, size_t count, const EdgeAt &edge_at) {
+		double first = std::numeric_limits<double>::infinity();
+		const Vector2 d = segment.direction;
+		for (size_t j = 0; j < count; ++j) {
+			const auto edge = edge_at(j);
+			const Vector2 e = edge.direction, offset = edge.start - segment.start;
+			const double denominator = d.cross(e);
+			if (std::abs(denominator) <= 0x1p-50 * (std::abs(d.x * e.y) + std::abs(d.y * e.x))) continue;
+			const double t = offset.cross(e) / denominator, u = offset.cross(d) / denominator;
+			if (t >= 0 && t < first && u >= 0 && u <= 1 && t <= 1
+				&& tpp::unordered_detail::segments_meet(segment.start, segment.end, edge.start, edge.end)) first = t;
+		}
+		return first;
+	}
+
 	template<class EdgeAt>
 	bool inside_edges(Vector2 point, size_t count, const EdgeAt &edge_at, double tolerance) {
 		bool result = false;
@@ -242,6 +266,7 @@ namespace tpp::unordered_detail {
 			if (dx * dx + dy * dy > best_squared) continue;
 			if (inside_edges(a, edge_count, edge_at, tolerance)) return {0, double(i)};
 			double first = std::numeric_limits<double>::infinity();
+			bool crossed = false;
 			for (size_t j = 0; j < edge_count; ++j) {
 				const auto polygon_edge=edge_at(j);
 				const auto c=polygon_edge.start,e=polygon_edge.end,edge=polygon_edge.direction;
@@ -249,7 +274,7 @@ namespace tpp::unordered_detail {
 				if (denominator != 0) {
 					const double t = (c - a).cross(edge) / denominator;
 					const double u = (c - a).cross(direction) / denominator;
-					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) first = std::min(first, t);
+					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) crossed = true;
 				}
 				for (const auto &[p, q] : {std::pair{a, project(a, polygon_edge)}, std::pair{b, project(b, polygon_edge)},
 					std::pair{project(c, segment), c}, std::pair{project(e, segment), e}}) {
@@ -261,6 +286,7 @@ namespace tpp::unordered_detail {
 					}
 				}
 			}
+			if (crossed) first = std::min(first, confirmed_crossing(segment, edge_count, edge_at));
 			if (std::isfinite(first)) return {0, double(i) + first};
 			if (inside_edges(b, edge_count, edge_at, tolerance)) return {0, double(i+1)};
 		}
@@ -581,6 +607,7 @@ namespace tpp::unordered_detail {
 			std::sort(edges.begin(), edges.end());
 			Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
 			double best_squared = std::numeric_limits<double>::infinity(), first = std::numeric_limits<double>::infinity();
+			bool crossed = false;
 			for (const size_t j : edges) {
 				const auto &polygon_edge = polygon.edges[j];
 				const auto c = polygon_edge.start, e = polygon_edge.end, edge = polygon_edge.direction;
@@ -588,7 +615,7 @@ namespace tpp::unordered_detail {
 				if (denominator != 0) {
 					const double t = (c - a).cross(edge) / denominator;
 					const double u = (c - a).cross(direction) / denominator;
-					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) first = std::min(first, t);
+					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) crossed = true;
 				}
 				for (const auto &[p, q] : {std::pair{a, project(a, polygon_edge)}, std::pair{b, project(b, polygon_edge)},
 					std::pair{project(c, segment), c}, std::pair{project(e, segment), e}}) {
@@ -600,6 +627,8 @@ namespace tpp::unordered_detail {
 					}
 				}
 			}
+			if (crossed) first = std::min(first, confirmed_crossing(segment, edges.size(),
+				[&](size_t k) -> const ContactEdge & { return polygon.edges[edges[k]]; }));
 			if (std::isfinite(first)) return {0, first};
 			if (in(b)) return {0, 1};
 			best.squared_distance = best_squared;

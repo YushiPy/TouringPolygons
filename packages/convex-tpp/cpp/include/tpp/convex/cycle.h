@@ -281,6 +281,11 @@ struct ConvexCycleOptions {
     bool subgradient_cuts = true, closed_form_steps = true;
     // As in ConvexCycleDoubleOptions (rational anchored TPPs on intersecting polygons).
     ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
+    // Positive: on intersecting polygons, the boundary search also ends
+    // (GapClosed) once the best proved bounds are within max_gap. The common
+    // point and the feature sweeps before it still look for the optimum.
+    // known_lower_bound: a bound proved by the caller, which counts there.
+    double max_gap = 0, known_lower_bound = 0;
 
     double max_seconds = std::numeric_limits<double>::infinity();
     std::function<bool()> stop_requested;
