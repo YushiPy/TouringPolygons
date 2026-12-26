@@ -215,7 +215,7 @@ CertifiedRun certify(const Polygons &p,const std::vector<Vector2> &points) {
 }
 
 struct OursRun{tpp::ConvexCycleDoubleResult result;std::optional<tpp::ConvexCycleResult> rational;double seconds=0,mean=0;size_t calls=0;};
-struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;
+struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;int order=0;
     tpp::ConvexHybridConstruction construction=tpp::ConvexHybridConstruction::Lazy;};
 Anchor anchor_rule(const std::string &name) {
     Anchor a;std::string base=name;
@@ -227,6 +227,8 @@ Anchor anchor_rule(const std::string &name) {
         more=false;
         for(auto [suffix,flag]:{std::pair{std::string("-nocuts"),&a.cuts},std::pair{std::string("-noclosed"),&a.closed}})
             if(base.ends_with(suffix)){*flag=false;base.resize(base.size()-suffix.size());more=true;}
+        for(auto [suffix,value]:{std::pair{std::string("-bends"),1},std::pair{std::string("-lazy"),2}})
+            if(base.ends_with(suffix)){a.order=value;base.resize(base.size()-suffix.size());more=true;}
         if(base.ends_with("-rational")){a.rational=true;base.resize(base.size()-9);more=true;}
     }
     if(base.ends_with("-reflect")){a.straight=false;base.resize(base.size()-8);}
@@ -241,7 +243,7 @@ OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
     tpp::ConvexCycleOptions options;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.refine_contacts=false;options.max_seconds=seconds;
-    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.boundary_order=anchor.order;
     options.tpp_construction=anchor.construction;
     OursRun run;
     auto began=Clock::now();
@@ -261,7 +263,7 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     // that the configurations and anchor rules ask for. The gap is set apart
     // from boundary_search: the oracle configuration has a gap without it.
     tpp::ConvexCycleDoubleOptions options=tpp::tpp_convex_cycle_paper_options();
-    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.boundary_order=anchor.order;
     options.tpp_construction=anchor.construction;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.max_gap=gap;options.max_seconds=seconds;

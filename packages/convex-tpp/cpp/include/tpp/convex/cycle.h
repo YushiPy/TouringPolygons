@@ -221,6 +221,11 @@ struct ConvexCycleDoubleOptions {
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
+    // Order of the boundaries without an eligible polygon (experiment, 26/12). 0: that
+    // of the input, after one anchored TPP at a vertex of every polygon. 1: the same
+    // TPPs, then first the boundaries at which the shortest tour found so far bends.
+    // 2: as 1, after a single TPP, at a vertex of the first polygon.
+    int boundary_order = 0;
     ConvexCycleAnchorChoice anchor_choice = ConvexCycleAnchorChoice::FewestVertices;
     // Cooperative checkpoints; default standalone solves have no deadline.
     // Interrupted retains only completed certificates; contacts may be empty.
@@ -279,6 +284,11 @@ struct ConvexCycleOptions {
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
+    // Order of the boundaries without an eligible polygon (experiment, 26/12). 0: that
+    // of the input, after one anchored TPP at a vertex of every polygon. 1: the same
+    // TPPs, then first the boundaries at which the shortest tour found so far bends.
+    // 2: as 1, after a single TPP, at a vertex of the first polygon.
+    int boundary_order = 0;
     // As in ConvexCycleDoubleOptions (rational anchored TPPs on intersecting polygons).
     ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
 

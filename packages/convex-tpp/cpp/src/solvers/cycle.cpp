@@ -48,6 +48,7 @@ struct SearchInstrument {
     // Algorithm 3.1 with a tolerance: the width eps of Step 3.3 (binary64
     // boundary search only, ConvexCycleDoubleOptions::boundary_search_width).
     double width=0;
+    int order=0; // boundary_order
     std::size_t pieces=0,pieces_cut=0,piece_ends=0,piece_ends_evaluated=0,pieces_searched=0;
 };
 thread_local SearchInstrument search_instrument;
@@ -64,6 +65,7 @@ struct InstrumentScope {
         detail::cycle_tpp_construction()=options.tpp_construction;
         search_instrument=SearchInstrument{};
         search_instrument.cuts=options.subgradient_cuts;search_instrument.closed_form=options.closed_form_steps;
+        search_instrument.order=options.boundary_order;
     }
     ~InstrumentScope(){--instrument_depth;if(owner)detail::cycle_tpp_construction()=previous;}
     InstrumentScope(const InstrumentScope &)=delete;
@@ -1123,7 +1125,7 @@ ConvexRationalPolygon common_region(const ConvexRationalPolygons &p,size_t leadi
 // runs before the derivative signs.
 template<class S,class Evaluate,class Restricted,class Refine,class Solved,class Step,class Endpoint=std::nullptr_t>
 void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &p,
-        Evaluate evaluate,Restricted restricted,Refine refine,Solved solved,Step step,
+        Evaluate evaluate_anchor,Restricted restricted,Refine refine,Solved solved,Step step,
         size_t &anchor_index,std::string &diagnostic,size_t *probes=nullptr,Endpoint endpoint=nullptr,
         std::optional<size_t> only=std::nullopt,bool ends_first=true,bool first_pass=true) {
     using P=ConvexArithmeticPoint<S>;using Polygon=std::vector<P>;const size_t k=p.size();
@@ -1148,13 +1150,55 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
     else if(only&&!first_pass)order.push_back(*only);
     else for(size_t i=0;i<k;++i)order.push_back(i);
     if(only&&!point)searched.push_back(*only);else searched=order;
+    // boundary_order: the shortest tour so far, and the boundary to search next. A tour
+    // bends only where it touches a boundary, so the polygons at which it bends come
+    // first (the sharpest bend), its own anchor, where a bend means nothing, after them,
+    // and then the others. Only the order depends on this (binary64 decisions).
+    const bool adaptive=search_instrument.order>0&&!only&&!point&&!first_pass;
+    std::vector<Vector2> best_tour;double best_length=INFINITY;size_t best_anchor=0;
+    auto evaluate=[&](size_t anchor,const P &x) {
+        auto q=evaluate_anchor(anchor,x);
+        if(adaptive&&q.size()==k) {
+            std::vector<Vector2> tour;tour.reserve(k);for(const auto &v:q)tour.push_back(v.external());
+            double length=0;
+            for(size_t i=0;i<k;++i){const auto d=tour[(i+1)%k]-tour[i];length+=std::hypot(d.x,d.y);}
+            if(length<best_length){best_length=length;best_tour=std::move(tour);best_anchor=anchor;}
+        }
+        return q;
+    };
+    auto bend=[&](size_t i)->double {
+        if(best_tour.empty())return 0;
+        const auto x=best_tour[i];const double near=1e-9*best_length;
+        auto apart=[&](size_t j){const auto d=best_tour[j]-x;return std::hypot(d.x,d.y)>near;};
+        size_t before=1,after=1;
+        while(before<k&&!apart((i+k-before)%k))++before;
+        while(after<k&&!apart((i+after)%k))++after;
+        if(before==k||after==k)return 0;
+        double distance=INFINITY;
+        for(size_t j=0;j<p[i].size();++j) {
+            const auto a=p[i][j].external(),e=p[i][(j+1)%p[i].size()].external()-a,w=x-a;
+            const double t=std::clamp(w.dot(e)/std::max(e.dot(e),1e-300),0.0,1.0);const auto d=w-e*t;
+            distance=std::min(distance,std::hypot(d.x,d.y));
+        }
+        if(distance>near)return 0;
+        const auto in=x-best_tour[(i+k-before)%k],out=best_tour[(i+after)%k]-x;
+        const double turn=1-in.dot(out)/(std::hypot(in.x,in.y)*std::hypot(out.x,out.y));
+        return i==best_anchor?1e-6*turn:turn;
+    };
+    if(adaptive&&search_instrument.order==2)order.resize(1);
     for(const size_t anchor:order)try {
         anchor_index=anchor;
         first_contacts[anchor]=evaluate(anchor,p[anchor].front());
         if(solved()||refine(first_contacts[anchor]))return;
     } catch(const std::runtime_error &error){diagnostic=error.what();}
-    for(const size_t anchor:searched) {
+    for(size_t position=0;position<searched.size();++position) {
         detail::cycle_checkpoint();
+        if(adaptive&&position+1<searched.size()) {
+            size_t chosen=position;double most=bend(searched[position]);
+            for(size_t r=position+1;r<searched.size();++r)if(const double value=bend(searched[r]);value>most){most=value;chosen=r;}
+            std::rotate(searched.begin()+ptrdiff_t(position),searched.begin()+ptrdiff_t(chosen),searched.begin()+ptrdiff_t(chosen)+1);
+        }
+        const size_t anchor=searched[position];
         anchor_index=anchor;
         // A point region is its own only anchor, already evaluated above.
         if(p[anchor].size()<2)continue;
