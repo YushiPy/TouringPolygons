@@ -227,7 +227,7 @@ Anchor anchor_rule(const std::string &name) {
         more=false;
         for(auto [suffix,flag]:{std::pair{std::string("-nocuts"),&a.cuts},std::pair{std::string("-noclosed"),&a.closed}})
             if(base.ends_with(suffix)){*flag=false;base.resize(base.size()-suffix.size());more=true;}
-        for(auto [suffix,value]:{std::pair{std::string("-bends"),1},std::pair{std::string("-lazy"),2}})
+        for(auto [suffix,value]:{std::pair{std::string("-bends"),1},std::pair{std::string("-lazy"),2},std::pair{std::string("-value"),3},std::pair{std::string("-turns"),4},std::pair{std::string("-geometry"),5},std::pair{std::string("-rebuild"),6}})
             if(base.ends_with(suffix)){a.order=value;base.resize(base.size()-suffix.size());more=true;}
         if(base.ends_with("-rational")){a.rational=true;base.resize(base.size()-9);more=true;}
     }

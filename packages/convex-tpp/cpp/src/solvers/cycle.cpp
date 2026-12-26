@@ -483,6 +483,122 @@ struct DescriptorRebuilds {
         return attempt(std::move(lifted),own,2);
     }
 };
+// boundary_order 5: the exact cycle with the geometry of a binary64 one, read from the
+// tour and not from each contact. Visit points closer than `near` are one point. Where
+// the tour turns there, the edges through it of the polygons visited there say what it
+// is: a vertex or the crossing of two edges (an exact point), or a reflection on one
+// edge. The exact points and the reflections between them give the tour in closed form
+// (unfolding), and the other visits are placed on its segments, in order. Only a
+// proposal: the exact certificate decides. Each geometry is tried once.
+struct GeometricRebuild {
+    std::set<std::vector<long long>> tried;
+    struct Bend{bool fixed;Point x;Point a,e;std::size_t first,last;}; // contacts first..last (cyclic) at the bend
+    bool operator()(const ConvexRationalPolygons &polygons,const std::vector<Vector2> &q,double near,ConvexRationalPolygon &exact) {
+        const std::size_t k=q.size();
+        for(const auto &region:polygons)if(region.size()<3)return false;
+        auto distance=[](Vector2 a,Vector2 b){return std::hypot(a.x-b.x,a.y-b.y);};
+        std::size_t start=k;
+        for(std::size_t i=0;i<k&&start==k;++i)if(distance(q[(i+k-1)%k],q[i])>near)start=i;
+        if(start==k)return false;
+        struct Group{std::size_t first,size;};std::vector<Group> groups;
+        for(std::size_t r=0;r<k;++r) {
+            const std::size_t i=(start+r)%k;
+            if(r==0||distance(q[(i+k-1)%k],q[i])>near)groups.push_back({i,1});else ++groups.back().size;
+        }
+        const std::size_t n=groups.size();if(n<2)return false;
+        std::vector<Bend> bends;std::vector<long long> key;
+        for(std::size_t g=0;g<n;++g) {
+            const auto x=q[groups[g].first],in=x-q[groups[(g+n-1)%n].first],out=q[groups[(g+1)%n].first]-x;
+            const double a=std::hypot(in.x,in.y),b=std::hypot(out.x,out.y);
+            const double turn=std::hypot(in.x/a-out.x/b,in.y/a-out.y/b);
+            if(turn<=1e-7+4*near*(1/a+1/b))continue;
+            // The edges through x, of the polygons visited there.
+            struct Active{std::size_t rank,polygon,edge;};std::vector<Active> active;
+            for(std::size_t r=0;r<groups[g].size;++r) {
+                const std::size_t i=(groups[g].first+r)%k;const auto &region=polygons[i];const std::size_t m=region.size();
+                Vector2 u=region[0].external();
+                for(std::size_t h=0;h<m;++h) {
+                    const Vector2 v=region[(h+1)%m].external(),e=v-u,w=x-u;const double length=std::hypot(e.x,e.y);
+                    const double along=(w.x*e.x+w.y*e.y)/length;
+                    if(std::abs(e.x*w.y-e.y*w.x)/length<=2*near&&along>=-2*near&&along<=length+2*near)active.push_back({r,i,h});
+                    u=v;
+                }
+            }
+            if(active.empty())return false;
+            const auto edge=[&](const Active &c){const auto &region=polygons[c.polygon];return std::pair{region[c.edge],Point(region[(c.edge+1)%region.size()]-region[c.edge])};};
+            const auto [base,direction]=edge(active.front());
+            Bend bend{false,base,base,direction,0,0};std::size_t first=active.front().rank,last=active.front().rank;
+            for(std::size_t c=1;c<active.size();++c) {
+                last=std::max(last,active[c].rank);
+                if(bend.fixed)continue;
+                const auto [other,along]=edge(active[c]);const R determinant=direction.cross(along);
+                if(determinant==0)continue;
+                bend.fixed=true;bend.x=base+direction*((other-base).cross(along)/determinant);
+            }
+            bend.first=(groups[g].first+first)%k;bend.last=(groups[g].first+last)%k;
+            for(const auto &c:active){key.push_back((long long)c.polygon);key.push_back((long long)c.edge);}
+            key.push_back(-1);bends.push_back(std::move(bend));
+        }
+        if(bends.size()<2||!tried.insert(key).second)return false;
+        const std::size_t b=bends.size();
+        auto reflect=[](const Bend &line,const Point &x)->Point {
+            const Point w=x-line.a;const R t=w.dot(line.e)/line.e.dot(line.e);
+            return line.a+line.e*(R(2)*t)-w;
+        };
+        auto meet=[](const Bend &line,const Point &from,const Point &to)->std::optional<Point> {
+            const Point d=to-from;const R determinant=line.e.cross(d);
+            if(determinant==0)return std::nullopt;
+            return Point(line.a+line.e*((from-line.a).cross(d)/determinant));
+        };
+        std::size_t origin=b;
+        for(std::size_t i=0;i<b&&origin==b;++i)if(bends[i].fixed)origin=i;
+        if(origin==b) {
+            // Reflections alone: with an odd number of them the tour lies, unfolded,
+            // on the axis of their product (a glide reflection).
+            if(b%2==0)return false;
+            auto image=[&](Point x){x=reflect(bends[0],x);for(std::size_t i=b;i-->1;)x=reflect(bends[i],x);return x;};
+            const Point zero{R(0),R(0)},at=image(zero),one=image(Point{R(1),R(0)})-at,two=image(Point{R(0),R(1)})-at;
+            Point axis{R(1)+one.x,one.y};if(axis.x==0&&axis.y==0)axis=Point{two.x,R(1)+two.y};
+            const Point middle=at*(R(1)/R(2));
+            const auto x=meet(bends[0],middle,middle+axis);
+            if(!x)return false;
+            bends[0].x=*x;bends[0].fixed=true;origin=0;
+        }
+        for(std::size_t r=0;r<b;) {
+            const std::size_t from=(origin+r)%b;std::size_t step=1;
+            while(!bends[(from+step)%b].fixed)++step;
+            // Between two exact points: images of the second one, then the crossings.
+            std::vector<Point> images(step);Point target=bends[(from+step)%b].x;
+            for(std::size_t i=step;i-->1;){target=reflect(bends[(from+i)%b],target);images[i]=target;}
+            Point x=bends[from].x;
+            for(std::size_t i=1;i<step;++i) {
+                const auto next=meet(bends[(from+i)%b],x,images[i]);
+                if(!next)return false;
+                x=*next;bends[(from+i)%b].x=x;
+            }
+            r+=step;
+        }
+        exact.assign(k,bends[0].x);
+        for(std::size_t i=0;i<b;++i) {
+            const auto &bend=bends[i],&next=bends[(i+1)%b];
+            for(std::size_t c=bend.first;;c=(c+1)%k){exact[c]=bend.x;if(c==bend.last)break;}
+            const Point d=next.x-bend.x;R at=0;
+            for(std::size_t c=(bend.last+1)%k;c!=next.first;c=(c+1)%k) {
+                // The part of the segment inside this polygon, not before the last visit.
+                R low=at,high=1;const auto &region=polygons[c];
+                for(std::size_t h=0;h<region.size();++h) {
+                    const Point e=region[(h+1)%region.size()]-region[h];
+                    const R value=e.cross(bend.x-region[h]),slope=e.cross(d);
+                    if(slope==0){if(value<0)return false;}
+                    else {const R t=-value/slope;if(slope>0){if(t>low)low=t;}else if(t<high)high=t;}
+                    if(low>high)return false;
+                }
+                at=low;exact[c]=bend.x+d*at;
+            }
+        }
+        return true;
+    }
+};
 // Binary64 bisection never meets an exact zero of the derivative, so a piece
 // whose minimum is not global would be bisected down to representability.
 // Step 2 instead ends a piece at a fixed point of the closed-form step: the
@@ -1123,11 +1239,12 @@ ConvexRationalPolygon common_region(const ConvexRationalPolygons &p,size_t leadi
 // only on a piece about to be bisected, after the closed-form steps at its
 // ends, and true skips the piece. The rational search keeps Restricted, which
 // runs before the derivative signs.
-template<class S,class Evaluate,class Restricted,class Refine,class Solved,class Step,class Endpoint=std::nullptr_t>
+template<class S,class Evaluate,class Restricted,class Refine,class Solved,class Step,class Endpoint=std::nullptr_t,class Geometric=std::nullptr_t>
 void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmeticPoint<S>>> &p,
         Evaluate evaluate_anchor,Restricted restricted,Refine refine,Solved solved,Step step,
         size_t &anchor_index,std::string &diagnostic,size_t *probes=nullptr,Endpoint endpoint=nullptr,
-        std::optional<size_t> only=std::nullopt,bool ends_first=true,bool first_pass=true) {
+        std::optional<size_t> only=std::nullopt,bool ends_first=true,bool first_pass=true,
+        Geometric geometric=nullptr) {
     using P=ConvexArithmeticPoint<S>;using Polygon=std::vector<P>;const size_t k=p.size();
     // Check a representative boundary point of every region before spending
     // unbounded rational reconstruction work on one anchor's first edge.
@@ -1185,95 +1302,57 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
         const double turn=1-in.dot(out)/(std::hypot(in.x,in.y)*std::hypot(out.x,out.y));
         return i==best_anchor?1e-6*turn:turn;
     };
-    if(adaptive&&search_instrument.order==2)order.resize(1);
-    for(const size_t anchor:order)try {
-        anchor_index=anchor;
-        first_contacts[anchor]=evaluate(anchor,p[anchor].front());
-        if(solved()||refine(first_contacts[anchor]))return;
-    } catch(const std::runtime_error &error){diagnostic=error.what();}
-    for(size_t position=0;position<searched.size();++position) {
-        detail::cycle_checkpoint();
-        if(adaptive&&position+1<searched.size()) {
-            size_t chosen=position;double most=bend(searched[position]);
-            for(size_t r=position+1;r<searched.size();++r)if(const double value=bend(searched[r]);value>most){most=value;chosen=r;}
-            std::rotate(searched.begin()+ptrdiff_t(position),searched.begin()+ptrdiff_t(chosen),searched.begin()+ptrdiff_t(chosen)+1);
-        }
-        const size_t anchor=searched[position];
-        anchor_index=anchor;
-        // A point region is its own only anchor, already evaluated above.
-        if(p[anchor].size()<2)continue;
-        auto derivative=[&](const Polygon &q,const P &e) {
+    if(adaptive&&search_instrument.order>=2)order.resize(1);
+    auto as_double=[](const S &v)->double{if constexpr(std::is_same_v<S,double>)return v;else return v.template convert_to<double>();};
+    // Orders 3 and 4: F_i is convex and u_in - u_out is a subgradient of it at the
+    // anchor, so F_i(x) + g.(y - x) bounds from below every tour through y. A piece on
+    // which this exceeds the shortest tour so far (by more than rounding) has no optimal
+    // point. Order 4 also interrupts the search of a piece after a few probes and takes
+    // it up again, smallest bound first, once every boundary has had its turn.
+    const bool by_value=adaptive&&search_instrument.order>=3&&search_instrument.order<=5,by_turns=adaptive&&(search_instrument.order==4||search_instrument.order==5);
+    struct Support{double value=-INFINITY;Vector2 slope{};};
+    auto support=[&](size_t anchor,const Polygon &q) {
+        Support result;if(!by_value||q.size()!=k)return result;
+        const auto x=q[anchor].external();size_t before=(anchor+k-1)%k,after=(anchor+1)%k;
+        while(before!=anchor&&q[before]==q[anchor])before=(before+k-1)%k;
+        while(after!=anchor&&q[after]==q[anchor])after=(after+1)%k;
+        if(before==anchor||after==anchor)return result;
+        const auto in=x-q[before].external(),out=q[after].external()-x;
+        const double a=std::hypot(in.x,in.y),b=std::hypot(out.x,out.y);
+        if(!(a>0)||!(b>0))return result;
+        double length=0;
+        for(size_t i=0;i<k;++i){const auto d=q[(i+1)%k].external()-q[i].external();length+=std::hypot(d.x,d.y);}
+        result.value=length;result.slope=in/a-out/b;return result;
+    };
+    auto too_long=[&](double bound){return by_value&&bound>best_length*(1+1e-9);};
+    struct Suspended{size_t anchor,j;S left,right;Polygon end_left,end_right;double bound;size_t budget;};
+    std::vector<Suspended> suspended;
+        auto derivative=[&](size_t anchor,const Polygon &q,const P &e) {
             size_t before=(anchor+k-1)%k,after=(anchor+1)%k;
             while(before!=anchor&&q[before]==q[anchor])before=(before+k-1)%k;
             while(after!=anchor&&q[after]==q[anchor])after=(after+1)%k;
             return direction_support_sign(q[anchor]-q[before],q[after]-q[anchor],e);
         };
-        // The boundary is split into pieces at its crossings with the other
-        // boundaries. Candidate edges of the other polygons come from a grid
-        // of their bounding boxes, so splitting takes about linear time
-        // instead of testing every pair of edges. The tests themselves are
-        // exact, as before; the grid only skips pairs whose boxes, widened
-        // by a relative margin, do not meet.
-        const size_t edges=p[anchor].size()==2?1:p[anchor].size();
-        auto as_double=[](const S &v)->double{if constexpr(std::is_same_v<S,double>)return v;else return v.template convert_to<double>();};
-        struct Box{double x0,y0,x1,y1;};
-        auto box=[&](const P &u,const P &w)->Box{
-            const double ux=as_double(u.x),uy=as_double(u.y),wx=as_double(w.x),wy=as_double(w.y);
-            Box b{std::min(ux,wx),std::min(uy,wy),std::max(ux,wx),std::max(uy,wy)};
-            const double pad=1e-9*(1+std::max({std::abs(b.x0),std::abs(b.y0),std::abs(b.x1),std::abs(b.y1)}));
-            b.x0-=pad;b.y0-=pad;b.x1+=pad;b.y1+=pad;return b;
-        };
-        std::vector<std::pair<size_t,size_t>> others;std::vector<Box> other_boxes;
-        double lo_x=INFINITY,lo_y=INFINITY,hi_x=-INFINITY,hi_y=-INFINITY;
-        for(size_t i=0;i<k;++i)if(i!=anchor)for(size_t h=0;h<p[i].size();++h) {
-            others.push_back({i,h});other_boxes.push_back(box(p[i][h],p[i][(h+1)%p[i].size()]));
-            const auto &b=other_boxes.back();lo_x=std::min(lo_x,b.x0);lo_y=std::min(lo_y,b.y0);hi_x=std::max(hi_x,b.x1);hi_y=std::max(hi_y,b.y1);
-        }
-        const size_t cells_per_side=std::max<size_t>(1,std::min<size_t>(4096,size_t(std::sqrt(double(others.size()+1)))));
-        const double cell_w=std::max((hi_x-lo_x)/double(cells_per_side),1e-300),cell_h=std::max((hi_y-lo_y)/double(cells_per_side),1e-300);
-        auto cell_range=[&](const Box &b,size_t &x0,size_t &x1,size_t &y0,size_t &y1) {
-            auto clamp=[&](double v,double lo,double w){const double c=std::floor((v-lo)/w);return size_t(std::clamp(c,0.0,double(cells_per_side-1)));};
-            x0=clamp(b.x0,lo_x,cell_w);x1=clamp(b.x1,lo_x,cell_w);y0=clamp(b.y0,lo_y,cell_h);y1=clamp(b.y1,lo_y,cell_h);
-        };
-        std::vector<std::vector<size_t>> grid(cells_per_side*cells_per_side);
-        for(size_t o=0;o<others.size();++o) {
-            size_t x0,x1,y0,y1;cell_range(other_boxes[o],x0,x1,y0,y1);
-            for(size_t x=x0;x<=x1;++x)for(size_t y=y0;y<=y1;++y)grid[x*cells_per_side+y].push_back(o);
-        }
-        std::vector<size_t> stamp(others.size(),size_t(-1));
-        auto split_edge=[&](size_t j) {
-            const P a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
-            std::vector<S> cuts{0,1};
-            const Box mine=box(a,a+e);
-            if(!(mine.x1<lo_x||mine.x0>hi_x||mine.y1<lo_y||mine.y0>hi_y)) {
-                size_t x0,x1,y0,y1;cell_range(mine,x0,x1,y0,y1);
-                for(size_t x=x0;x<=x1;++x)for(size_t y=y0;y<=y1;++y)for(const size_t o:grid[x*cells_per_side+y]) {
-                    if(stamp[o]==j)continue;
-                    stamp[o]=j;
-                    const auto &ob=other_boxes[o];
-                    if(ob.x1<mine.x0||ob.x0>mine.x1||ob.y1<mine.y0||ob.y0>mine.y1)continue;
-                    const auto [i,h]=others[o];
-                    const P b=p[i][h],f=p[i][(h+1)%p[i].size()]-b;const S determinant=e.cross(f);
-                    if(determinant!=0) {
-                        const S t=(b-a).cross(f)/determinant,u=(b-a).cross(e)/determinant;
-                        if(t>0&&t<1&&u>=0&&u<=1)cuts.push_back(t);
-                    } else if(e.cross(b-a)==0) {
-                        const S t=(b-a).dot(e)/e.dot(e);if(t>0&&t<1)cuts.push_back(t);
-                    }
-                }
-            }
-            std::sort(cuts.begin(),cuts.end());cuts.erase(std::unique(cuts.begin(),cuts.end()),cuts.end());
-            return cuts;
-        };
-        auto bisect_piece=[&](size_t j,S left,S right,const Polygon &end_left,const Polygon &end_right)->bool {
+        auto bisect_piece=[&](size_t anchor,size_t j,S left,S right,Polygon end_left,Polygon end_right,size_t budget)->bool {
             // The closed-form step, unless switched off (bisection alone).
             auto cf=[&](auto&&... args)->bool{return search_instrument.closed_form&&step(std::forward<decltype(args)>(args)...);};
             const P a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
                 if(restricted(anchor,end_left,a+e*left,a+e*right)||
                    restricted(anchor,end_right,a+e*left,a+e*right))return false;
                 try {
-                    if(derivative(end_left,e)>=0||derivative(end_right,e)<=0)return false;
+                    if(derivative(anchor,end_left,e)>=0||derivative(anchor,end_right,e)<=0)return false;
+                    // The bound of the bracket: where the two supporting lines meet.
+                    Support at_left=support(anchor,end_left),at_right=support(anchor,end_right);
+                    auto bracket_bound=[&]()->double {
+                        const auto direction=e.external();const double width=as_double(right-left);
+                        const double down=at_left.slope.dot(direction),up=at_right.slope.dot(direction);
+                        if(!(at_left.value>-INFINITY)||!(at_right.value>-INFINITY)||!(up>down))return -INFINITY;
+                        const double t=std::clamp((at_left.value-at_right.value+up*width)/(up-down),0.0,width);
+                        return std::max(at_left.value+down*t,at_right.value-up*(width-t));
+                    };
+                    if(too_long(bracket_bound()))return false;
                     ++search_instrument.pieces_searched;
+                    size_t spent=0;
                     std::optional<S> next;
                     auto inside=[&]{return next&&*next>left&&*next<right;};
                     // As in search_cycle: a fixed point at an end ends only this piece.
@@ -1292,14 +1371,26 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                     int proposer=from_right?1:-1;bool geometric_turn=true;
                     for(;;) {
                         detail::cycle_checkpoint();
+                        if(by_value) {
+                            const double bound=bracket_bound();
+                            if(too_long(bound))return false;
+                            if(by_turns&&spent>=budget) {
+                                suspended.push_back({anchor,j,left,right,std::move(end_left),std::move(end_right),bound,2*budget});
+                                return false;
+                            }
+                        }
                         if constexpr(std::is_same_v<S,double>)
                             if(search_instrument.width>0&&(right-left)*e.external().length()<=search_instrument.width/2)break;
                         auto probe=[&](const S &t) {
                             if(probes)++*probes;
                             const auto q=evaluate(anchor,a+e*t);
                             if(solved()||refine(q))return true;
-                            const int d=derivative(q,e);
-                            if(d<0)left=t;else if(d>0)right=t;
+                            const int d=derivative(anchor,q,e);
+                            ++spent;
+                            if constexpr(!std::is_same_v<Geometric,std::nullptr_t>)
+                                if(search_instrument.order>=5&&spent>=3&&geometric(q,as_double(right-left)*std::hypot(e.external().x,e.external().y)))return true;
+                            if(d<0){left=t;if(by_value){end_left=q;at_left=support(anchor,q);}}
+                            else if(d>0){right=t;if(by_value){end_right=q;at_right=support(anchor,q);}}
                             proposer=d;
                             return d==0||cf(anchor,j,q,next);
                         };
@@ -1366,6 +1457,78 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                 } catch(const std::runtime_error &error){diagnostic=error.what();}
             return false;
         };
+    for(const size_t anchor:order)try {
+        anchor_index=anchor;
+        first_contacts[anchor]=evaluate(anchor,p[anchor].front());
+        if(solved()||refine(first_contacts[anchor]))return;
+    } catch(const std::runtime_error &error){diagnostic=error.what();}
+    for(size_t position=0;position<searched.size();++position) {
+        detail::cycle_checkpoint();
+        if(adaptive&&position+1<searched.size()) {
+            size_t chosen=position;double most=bend(searched[position]);
+            for(size_t r=position+1;r<searched.size();++r)if(const double value=bend(searched[r]);value>most){most=value;chosen=r;}
+            std::rotate(searched.begin()+ptrdiff_t(position),searched.begin()+ptrdiff_t(chosen),searched.begin()+ptrdiff_t(chosen)+1);
+        }
+        const size_t anchor=searched[position];
+        anchor_index=anchor;
+        // A point region is its own only anchor, already evaluated above.
+        if(p[anchor].size()<2)continue;
+        // The boundary is split into pieces at its crossings with the other
+        // boundaries. Candidate edges of the other polygons come from a grid
+        // of their bounding boxes, so splitting takes about linear time
+        // instead of testing every pair of edges. The tests themselves are
+        // exact, as before; the grid only skips pairs whose boxes, widened
+        // by a relative margin, do not meet.
+        const size_t edges=p[anchor].size()==2?1:p[anchor].size();
+        struct Box{double x0,y0,x1,y1;};
+        auto box=[&](const P &u,const P &w)->Box{
+            const double ux=as_double(u.x),uy=as_double(u.y),wx=as_double(w.x),wy=as_double(w.y);
+            Box b{std::min(ux,wx),std::min(uy,wy),std::max(ux,wx),std::max(uy,wy)};
+            const double pad=1e-9*(1+std::max({std::abs(b.x0),std::abs(b.y0),std::abs(b.x1),std::abs(b.y1)}));
+            b.x0-=pad;b.y0-=pad;b.x1+=pad;b.y1+=pad;return b;
+        };
+        std::vector<std::pair<size_t,size_t>> others;std::vector<Box> other_boxes;
+        double lo_x=INFINITY,lo_y=INFINITY,hi_x=-INFINITY,hi_y=-INFINITY;
+        for(size_t i=0;i<k;++i)if(i!=anchor)for(size_t h=0;h<p[i].size();++h) {
+            others.push_back({i,h});other_boxes.push_back(box(p[i][h],p[i][(h+1)%p[i].size()]));
+            const auto &b=other_boxes.back();lo_x=std::min(lo_x,b.x0);lo_y=std::min(lo_y,b.y0);hi_x=std::max(hi_x,b.x1);hi_y=std::max(hi_y,b.y1);
+        }
+        const size_t cells_per_side=std::max<size_t>(1,std::min<size_t>(4096,size_t(std::sqrt(double(others.size()+1)))));
+        const double cell_w=std::max((hi_x-lo_x)/double(cells_per_side),1e-300),cell_h=std::max((hi_y-lo_y)/double(cells_per_side),1e-300);
+        auto cell_range=[&](const Box &b,size_t &x0,size_t &x1,size_t &y0,size_t &y1) {
+            auto clamp=[&](double v,double lo,double w){const double c=std::floor((v-lo)/w);return size_t(std::clamp(c,0.0,double(cells_per_side-1)));};
+            x0=clamp(b.x0,lo_x,cell_w);x1=clamp(b.x1,lo_x,cell_w);y0=clamp(b.y0,lo_y,cell_h);y1=clamp(b.y1,lo_y,cell_h);
+        };
+        std::vector<std::vector<size_t>> grid(cells_per_side*cells_per_side);
+        for(size_t o=0;o<others.size();++o) {
+            size_t x0,x1,y0,y1;cell_range(other_boxes[o],x0,x1,y0,y1);
+            for(size_t x=x0;x<=x1;++x)for(size_t y=y0;y<=y1;++y)grid[x*cells_per_side+y].push_back(o);
+        }
+        std::vector<size_t> stamp(others.size(),size_t(-1));
+        auto split_edge=[&](size_t j) {
+            const P a=p[anchor][j],e=p[anchor][(j+1)%p[anchor].size()]-a;
+            std::vector<S> cuts{0,1};
+            const Box mine=box(a,a+e);
+            if(!(mine.x1<lo_x||mine.x0>hi_x||mine.y1<lo_y||mine.y0>hi_y)) {
+                size_t x0,x1,y0,y1;cell_range(mine,x0,x1,y0,y1);
+                for(size_t x=x0;x<=x1;++x)for(size_t y=y0;y<=y1;++y)for(const size_t o:grid[x*cells_per_side+y]) {
+                    if(stamp[o]==j)continue;
+                    stamp[o]=j;
+                    const auto &ob=other_boxes[o];
+                    if(ob.x1<mine.x0||ob.x0>mine.x1||ob.y1<mine.y0||ob.y0>mine.y1)continue;
+                    const auto [i,h]=others[o];
+                    const P b=p[i][h],f=p[i][(h+1)%p[i].size()]-b;const S determinant=e.cross(f);
+                    if(determinant!=0) {
+                        const S t=(b-a).cross(f)/determinant,u=(b-a).cross(e)/determinant;
+                        if(t>0&&t<1&&u>=0&&u<=1)cuts.push_back(t);
+                    } else if(e.cross(b-a)==0) {
+                        const S t=(b-a).dot(e)/e.dot(e);if(t>0&&t<1)cuts.push_back(t);
+                    }
+                }
+            }
+            std::sort(cuts.begin(),cuts.end());cuts.erase(std::unique(cuts.begin(),cuts.end()),cuts.end());
+            return cuts;
+        };
         std::vector<std::vector<S>> all_cuts(edges);
         for(size_t j=0;j<edges;++j)all_cuts[j]=split_edge(j);
         auto end_route=[&](const P &point,Polygon &route)->bool {
@@ -1384,7 +1547,7 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
                 search_instrument.piece_ends_evaluated+=cuts.size();
                 for(size_t r=0;r<cuts.size();++r)if(end_route(a+e*cuts[r],ends[r]))return;
                 for(size_t r=1;r<cuts.size();++r)
-                    if(!ends[r-1].empty()&&!ends[r].empty()&&bisect_piece(j,cuts[r-1],cuts[r],ends[r-1],ends[r]))return;
+                    if(!ends[r-1].empty()&&!ends[r].empty()&&bisect_piece(anchor,j,cuts[r-1],cuts[r],ends[r-1],ends[r],8))return;
             }
             continue;
         }
@@ -1438,6 +1601,11 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             while(after!=anchor&&q[after]==x)after=(after+1)%k;
             while(before!=anchor&&q[before]==x)before=(before+k-1)%k;
             if(after==anchor||before==anchor||!search_instrument.cuts)continue;
+            if(const auto at=support(anchor,q);at.value>-INFINITY) {
+                std::vector<char> beyond(n_points);
+                for(size_t w=0;w<n_points;++w)beyond[w]=too_long(at.value+at.slope.dot((points[w].point-x).external()));
+                for(size_t c=0;c<n_pieces;++c)if(beyond[c]&&beyond[(c+1)%n_points])alive[c]=0;
+            }
             try {
                 std::vector<int> side(n_points);
                 for(size_t w=0;w<n_points;++w)side[w]=w==v||points[w].point==x?0:direction_support_sign(x-q[before],q[after]-x,points[w].point-x);
@@ -1451,8 +1619,15 @@ void search_intersecting_boundaries(const std::vector<std::vector<ConvexArithmet
             if(routes[c].empty()||routes[w].empty())continue;
             const size_t j=points[c].edge;
             const S right=points[w].edge==j&&(!cyclic||w!=0||edges==1)&&points[w].t>points[c].t?points[w].t:S(1);
-            if(bisect_piece(j,points[c].t,right,routes[c],routes[w]))return;
+            if(bisect_piece(anchor,j,points[c].t,right,routes[c],routes[w],8))return;
         }
+    }
+    while(!suspended.empty()) {
+        const auto next=std::min_element(suspended.begin(),suspended.end(),[](const Suspended &a,const Suspended &b){return a.bound<b.bound;});
+        Suspended piece=std::move(*next);suspended.erase(next);
+        if(too_long(piece.bound))continue;
+        anchor_index=piece.anchor;
+        if(bisect_piece(piece.anchor,piece.j,piece.left,piece.right,std::move(piece.end_left),std::move(piece.end_right),piece.budget))return;
     }
 }
 ConvexCycleResult solve_intersecting_cycle(ConvexCycleResult &result,const ConvexRationalPolygons &p,bool refine=true,
@@ -2097,10 +2272,26 @@ ConvexCycleDoubleResult solve_cycle_double_exact(ConvexCycleDoubleResult &result
             return false;
         };
         const auto eligible=detail::eligible_anchor(normalized,options.anchor_choice);
+        GeometricRebuild geometric_rebuild;
         search_intersecting_boundaries<double>(p,evaluate,restricted,
             [&](const Kernel::Polygon &q){return options.refine_contacts&&Kernel::run(p,refine_candidate,q);},
             solved,step,result.anchor_polygon,result.diagnostic,method?&result.bisection_probes:nullptr,endpoint,
-            eligible,options.anchor_ends_first,options.refine_contacts);
+            eligible,options.anchor_ends_first,options.refine_contacts,
+            [&](const Kernel::Polygon &q,double bracket) {
+                if(!method)return false;
+                std::vector<Vector2> contacts;double scale=1;
+                for(const auto &v:q){contacts.push_back(v.external());scale=std::max({scale,std::abs(contacts.back().x),std::abs(contacts.back().y)});}
+                ConvexRationalPolygon exact;
+                if(!geometric_rebuild(normalized,contacts,std::max(1e-9*scale,2*bracket),exact))return false;
+                ++result.descriptor_rebuilds;++result.oracle_calls;++result.certificate_checks;
+                const auto certificate=prepared?detail::cycle_optimality_certificate(*prepared,exact):verify(exact);
+                if(certificate.status!=ConvexCycleCertificateStatus::Optimal)return false;
+                std::vector<Vector2> rounded;for(const auto &v:exact)rounded.push_back(v.external());
+                result.exact_contacts=std::move(exact);result.exact_certificate=certificate;
+                consider(std::move(rounded));
+                retain_exact_bound(result,certificate,options.lower_bound_cutoff);
+                return solved();
+            });
         if(!solved()&&!deferred.empty()) {
             std::stable_sort(deferred.begin(),deferred.end(),[](const Deferred &a,const Deferred &b){return a.length<b.length;});
             for(const auto &d:deferred) {

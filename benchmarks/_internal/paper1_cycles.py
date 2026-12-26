@@ -555,9 +555,10 @@ def step_cycles_constructions(context: Context) -> dict:
 
 # The order of the boundaries without an eligible polygon (26/12): that of the input
 # (the paper's run) against first those at which the shortest tour so far bends
-# (eligible-lazy), and Gurobi, in turn in one process. On the corpus and the rings
-# with an eligible polygon the two must do the same work.
-ORDER_RULES = "eligible,eligible-lazy"
+# (eligible-lazy), the same with the pieces discarded by value and searched by turns
+# and the exact cycle rebuilt from the geometry of a tour (eligible-geometry), and
+# Gurobi, in turn in one process.
+ORDER_RULES = "eligible,eligible-lazy,eligible-geometry"
 ORDER_SECONDS = 100.0
 
 
@@ -615,7 +616,8 @@ def step_cycles_order(context: Context) -> dict:
 	instances = [two_small_instance(position, k, m, seed) for position in ("end", "start")
 		for k in ((8,) if small else (8, 16, 32, 64)) for m in ((64,) if small else (64, 512, 4096))
 		for seed in range(1 if small else 2)]
-	instances += [item for seed in (1, 2) for item in scattered_instances(seed, 5 if small else 400)]
+	instances += [item for seed in ((1, 2) if small else range(1, 9))
+		for item in scattered_instances(seed, 5 if small else 400 if seed <= 2 else 300)]
 	instances += large_cycle_instances(small) + cycle_instances(context.cases(), small, context.args.limit)
 	return step_cycles(context, "cycles-order", "uncertified", instances=instances, anchor=ORDER_RULES, seconds=ORDER_SECONDS)
 
