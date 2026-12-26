@@ -193,32 +193,154 @@ LARGE_MS = (64, 512, 4096, 32768)
 LARGE_SEEDS = 3
 
 
+def exact_integers(polygons) -> list[list[tuple[int, int]]]:
+	"""The binary64 vertices times one power of two that makes them all integers."""
+	ratios = [[(x.as_integer_ratio(), y.as_integer_ratio()) for x, y in ((float(x), float(y)) for x, y in polygon)]
+		for polygon in polygons]
+	scale = max((ratio[1] for polygon in ratios for point in polygon for ratio in point), default=1)
+	return [[(x[0] * (scale // x[1]), y[0] * (scale // y[1])) for x, y in polygon] for polygon in ratios]
+
+
+def edge_separates(p, q, strict: bool) -> bool:
+	"""Whether the line of some edge of p has q on its outer side, exactly: q may
+	touch the line, unless strict. Both are convex and counterclockwise, with
+	integer coordinates. One vertex of q farthest inwards follows the edges of p."""
+	n, m = len(p), len(q)
+	if n < 2:
+		return False
+	far = None
+	for i in range(n):
+		(ax, ay), (bx, by) = p[i], p[(i + 1) % n]
+		dx, dy = bx - ax, by - ay
+		if far is None or n < 3 or m < 3:
+			far = max(range(m), key=lambda j: dx * q[j][1] - dy * q[j][0])
+		else:
+			while True:
+				(ux, uy), (vx, vy) = q[far], q[(far + 1) % m]
+				if dx * (vy - uy) - dy * (vx - ux) <= 0:
+					break
+				far = (far + 1) % m
+		value = dx * (q[far][1] - ay) - dy * (q[far][0] - ax)
+		if value < 0 or (value == 0 and not strict):
+			return True
+	return False
+
+
+def meets_interior(p, q) -> bool:
+	"""Whether q meets the interior of p (integer coordinates, exact). Two convex
+	sets are separated by a line parallel to an edge of one of them."""
+	return len(p) >= 3 and not edge_separates(p, q, False) and not edge_separates(q, p, False)
+
+
+def has_eligible_polygon(polygons) -> bool:
+	"""Whether some P_i has an interior that P_{i-1} or P_{i+1} misses (paper 1,
+	Section 3.2), decided exactly on the binary64 vertices."""
+	p = exact_integers(polygons)
+	k = len(p)
+	return any(not meets_interior(p[i], p[i - 1]) or not meets_interior(p[i], p[(i + 1) % k]) for i in range(k))
+
+
+def have_common_point(polygons) -> bool:
+	"""Whether all the polygons (at least three vertices each) have a common
+	point, exactly: two opposite polygons that a line strictly separates, or
+	Seidel's incremental linear program over the halfplanes of all the edges,
+	with the lexicographic maximum of (x, y)."""
+	p = exact_integers(polygons)
+	k = len(p)
+	for i in range(k // 2):
+		if edge_separates(p[i], p[i + k // 2], True) or edge_separates(p[i + k // 2], p[i], True):
+			return False
+	# a x + b y <= c on the left of the edge from (px, py) in the direction (-b, a).
+	planes = []
+	for polygon in p:
+		for (px, py), (qx, qy) in zip(polygon, polygon[1:] + polygon[:1]):
+			a, b = qy - py, px - qx
+			planes.append((a, b, a * px + b * py, px, py))
+	random.Random(0).shuffle(planes)
+	bound = 1 + max(abs(value) for polygon in p for point in polygon for value in point)
+	planes[:0] = [(1, 0, bound, bound, 0), (0, 1, bound, 0, bound)]
+	x, y, w = bound, bound, 1  # the point (x / w, y / w), w > 0
+	for index, (a, b, c, px, py) in enumerate(planes):
+		if a * x + b * y <= c * w:
+			continue
+		dx, dy = (-b, a) if (-b, a) > (0, 0) else (b, -a)
+		low = high = None  # the parameter t of (px + t dx, py + t dy), as (numerator, denominator > 0)
+		for a2, b2, c2, _, _ in planes[:index]:
+			slope, room = a2 * dx + b2 * dy, c2 - a2 * px - b2 * py
+			if slope == 0:
+				if room < 0:
+					return False
+			elif slope > 0:
+				if high is None or room * high[1] < high[0] * slope:
+					high = (room, slope)
+			elif low is None or -room * low[1] > low[0] * -slope:
+				low = (-room, -slope)
+		if low is not None and high is not None and low[0] * high[1] > high[0] * low[1]:
+			return False
+		x, y, w = px * high[1] + high[0] * dx, py * high[1] + high[0] * dy, high[1]
+	return True
+
+
+def ring_polygon(rng: random.Random, family: str, k: int, m: int, i: int) -> list[list[float]]:
+	"""Polygon i of a ring of the second set, with the shift of its center."""
+	spacing, wobble = paper1.FAMILIES[family]
+	radius = spacing / (2 * math.sin(math.pi / k))
+	angle = 2 * math.pi * i / k
+	r = radius + (rng.uniform(-wobble, wobble) if family == "intersecting" else 0.0)
+	return paper1.convex_polygon(rng, (r * math.cos(angle), r * math.sin(angle)),
+		rng.uniform(0.6, 1.0), m, rng.uniform(0.5, 1.0), paper1.FINE_SCALE)
+
+
+def ring_wants_eligible(k: int, m: int, seed: int) -> bool:
+	"""The type of an intersecting ring (25/12): each k has six rings with an
+	eligible polygon and six without, over the four m and the three seeds."""
+	even = (LARGE_KS["intersecting"].index(k) + LARGE_MS.index(m)) % 2 == 0
+	return seed in ((0, 1) if even else (0,))
+
+
+def ring_polygons(family: str, k: int, m: int, seed: int) -> list[list[list[float]]]:
+	"""One ring of the second set. An intersecting ring with an eligible polygon
+	is generated whole until some polygon is eligible. In one without, each
+	polygon is generated until its interior meets that of the previous one and,
+	for the last, also that of the first. Either is generated again if all its
+	polygons have a common point. All the attempts use one random sequence."""
+	rng = random.Random(f"cycle-large-{family}-{k}-{m}-{seed}")
+	if family == "disjoint":
+		return [ring_polygon(rng, family, k, m, i) for i in range(k)]
+	eligible = ring_wants_eligible(k, m, seed)
+	while True:
+		polygons: list = []
+		for i in range(k):
+			while True:
+				polygon = ring_polygon(rng, family, k, m, i)
+				neighbours = polygons[-1:] + (polygons[:1] if i == k - 1 else [])
+				if eligible or all(meets_interior(*exact_integers([polygon, other])) for other in neighbours):
+					break
+			polygons.append(polygon)
+		if has_eligible_polygon(polygons) == eligible and not have_common_point(polygons):
+			return polygons
+
+
+def ring_instance(prefix: str, family: str, k: int, m: int, seed: int) -> dict:
+	return {"name": f"{prefix}-{family}-k{k}-m{m}-s{seed}", "case": f"{prefix}-{family}", "k": k,
+		"family": family, "m": m, "regions": [], "polygons": ring_polygons(family, k, m, seed)}
+
+
 def large_cycle_instances(smoke: bool) -> list[dict]:
-	"""Cycles through polygons with many vertices (paper 1, Section 4, the
-	second set of instances): the polygons of paths-fine (hulls of m points on an
-	ellipse, grid 2^-30) on a ring in cyclic order, consecutive centers 2.4 apart
+	"""Cycles through polygons with many vertices (paper 1, the second set of
+	instances): the polygons of paths-fine (hulls of m points on an ellipse,
+	grid 2^-30) on a ring in cyclic order, consecutive centers 2.4 apart
 	(disjoint, no radial shift) or 1.1 apart with a radial shift in [-0.3, 0.3]
-	(intersecting). No ring with k = 4 to 64 has a common point (checked 28/11;
-	k = 4 joined the intersecting family on 28/11)."""
-	import math
+	(intersecting, half of them with an eligible polygon since 25/12:
+	ring_polygons). No ring has a common point."""
 	ks = {"disjoint": (4, 8), "intersecting": (8,)} if smoke else LARGE_KS
-	ms, seeds = ((64, 512), 1) if smoke else (LARGE_MS, LARGE_SEEDS)
-	instances = []
-	for family, family_ks in ks.items():
-		spacing, wobble = paper1.FAMILIES[family]
-		for k in family_ks:
-			for m in ms:
-				for seed in range(seeds):
-					rng = random.Random(f"cycle-large-{family}-{k}-{m}-{seed}")
-					radius = spacing / (2 * math.sin(math.pi / k))
-					polygons = []
-					for i in range(k):
-						angle = 2 * math.pi * i / k
-						r = radius + (rng.uniform(-wobble, wobble) if family == "intersecting" else 0.0)
-						polygons.append(paper1.convex_polygon(rng, (r * math.cos(angle), r * math.sin(angle)),
-							rng.uniform(0.6, 1.0), m, rng.uniform(0.5, 1.0), paper1.FINE_SCALE))
-					instances.append({"name": f"large-{family}-k{k}-m{m}-s{seed}", "case": f"large-{family}", "k": k,
-						"family": family, "m": m, "regions": [], "polygons": polygons})
+	ms = (64, 512) if smoke else LARGE_MS
+	instances = [ring_instance("large", family, k, m, seed) for family, family_ks in ks.items()
+		for k in family_ks for m in ms for seed in range(1 if smoke and family == "disjoint" else LARGE_SEEDS)]
+	if not smoke:
+		count = sum(has_eligible_polygon(item["polygons"]) for item in instances if item["family"] == "intersecting")
+		if count != 30:
+			raise SystemExit(f"{count} intersecting rings with an eligible polygon, not 30")
 	return instances
 
 
@@ -235,8 +357,9 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 	anchor = anchor or getattr(context.args, "anchor", None)
 	seconds = seconds or context.args.seconds
 	repetitions = 1 if context.smoke else (repetitions or REPETITIONS)
-	(directory / "plan.json").write_text(json.dumps([{key: item[key] for key in ("name", "case", "k", "regions")}
-		for item in instances]))
+	plan = [{**{key: item[key] for key in ("name", "case", "k", "regions")}, "eligible": has_eligible_polygon(item["polygons"])}
+		for item in instances]
+	(directory / "plan.json").write_text(json.dumps(plan))
 	tasks = []
 	for item in sorted(instances, key=lambda item: -sum(len(polygon) for polygon in item["polygons"])):
 		path = directory / "inputs" / f"{item['name']}.json"
@@ -250,6 +373,7 @@ def step_cycles(context: Context, step: str = "cycles", config: str = "exact", l
 	failures = paper1.run_parallel(context, tasks, step)
 	return {"instances": len(instances), "config": config, "large": large, "anchor": anchor,
 		"limit": context.args.limit, "seconds_cap": seconds, "repetitions": repetitions,
+		"with_eligible_polygon": sum(item["eligible"] for item in plan),
 		"failures": failures, "git": workspace.git_state(), "power": power_state()}
 
 
@@ -271,7 +395,7 @@ COMPONENT_SECONDS = 4 * 3600.0
 # above what any call needs, so that every call finishes.
 COMPONENT_LARGE_RULES = "eligible,eligible-nocuts"
 COMPONENT_LARGE_M = 4096
-COMPONENT_LARGE_SECONDS = 3600.0
+COMPONENT_LARGE_SECONDS = 12 * 3600.0
 SCALING_KS = (4, 16, 64, 256, 1024)
 SCALING_MS = (16, 128, 1024, 8192, 65536)
 SCALING_MAX_VERTICES = 2 ** 21
@@ -284,8 +408,16 @@ SCALING_LIMIT_MAX_VERTICES = 2 ** 23
 SCALING_LIMIT_WORKERS = 1
 
 
-def ring_instances(prefix: str, ks, ms, seeds: int, max_vertices: int | None = None) -> list[dict]:
-	"""The rings of large_cycle_instances, for any k and m (both families)."""
+def ring_instances(prefix: str, ks, ms, seeds: int) -> list[dict]:
+	"""The rings of large_cycle_instances with these k and m (both families)."""
+	return [ring_instance(prefix, family, k, m, seed) for family in ("disjoint", "intersecting")
+		for k in ks for m in ms for seed in range(seeds)]
+
+
+def ring_instances_until_2026_12_11(prefix: str, ks, ms, seeds: int, max_vertices: int | None = None) -> list[dict]:
+	"""The rings of the second set until the run of 2026-12-11, for any k and m
+	(both families), without control of the eligible polygons. Kept for the TPPs
+	with s = t (paths-anchored) and for the grids of earlier drafts."""
 	import math
 	instances = []
 	for family in ("disjoint", "intersecting"):
@@ -312,7 +444,7 @@ def section4_instances(context: Context, ring_ms) -> list[dict]:
 	"""The corpus cycles and the rings with these m (k = 4 to 64, all seeds)."""
 	corpus = cycle_instances(context.cases(), context.smoke, context.args.limit)
 	if context.smoke:
-		return corpus + ring_instances("large", (4, 8), (64,), 1)
+		return corpus + ring_instances("large", (4, 8), (64,), LARGE_SEEDS)
 	return corpus + ring_instances("large", LARGE_KS["disjoint"], ring_ms, LARGE_SEEDS)
 
 
@@ -325,8 +457,10 @@ def step_components(context: Context) -> dict:
 
 def step_components_large(context: Context) -> dict:
 	"""4.1 continued: with and without the cuts on the rings with m = 4096
-	(k = 4 to 64, three seeds, both families), ours alone, cap of one hour."""
-	instances = (ring_instances("large", (4, 8), (512,), 1) if context.smoke
+	(k = 4 to 64, three seeds, both families), ours alone, cap of twelve
+	hours (one hour until 11/12), since without eligible polygons up to k
+	boundaries are searched."""
+	instances = (ring_instances("large", (4, 8), (512,), LARGE_SEEDS) if context.smoke
 		else ring_instances("large", LARGE_KS["disjoint"], (COMPONENT_LARGE_M,), LARGE_SEEDS))
 	return step_cycles(context, "components-large", "solo", instances=instances,
 		anchor=COMPONENT_LARGE_RULES, seconds=COMPONENT_LARGE_SECONDS)
@@ -368,8 +502,8 @@ BOUND_SECONDS = 3600.0
 
 
 def step_bound_grid(context: Context) -> dict:
-	instances = (ring_instances("large", (4, 8), (64,), 1) if context.smoke
-		else ring_instances("large", LARGE_KS["disjoint"], BOUND_MS, LARGE_SEEDS))
+	instances = (ring_instances_until_2026_12_11("large", (4, 8), (64,), 1) if context.smoke
+		else ring_instances_until_2026_12_11("large", LARGE_KS["disjoint"], BOUND_MS, LARGE_SEEDS))
 	return step_cycles(context, "bound-grid", "solo-width", instances=instances,
 		anchor=BOUND_RULES, seconds=BOUND_SECONDS)
 
@@ -396,7 +530,7 @@ FACTOR_MS = (4, 8, 16, 64, 512)
 
 
 def step_cycles_factors(context: Context) -> dict:
-	rings = ring_instances("factors", (4, 8) if context.smoke else LARGE_KS["disjoint"], (8, 64) if context.smoke else FACTOR_MS,
+	rings = ring_instances_until_2026_12_11("factors", (4, 8) if context.smoke else LARGE_KS["disjoint"], (8, 64) if context.smoke else FACTOR_MS,
 		1 if context.smoke else LARGE_SEEDS)
 	shuffled = []
 	for item in rings:
@@ -429,19 +563,19 @@ def step_arithmetic(context: Context) -> dict:
 def step_scaling(context: Context) -> dict:
 	"""4.4: rings on a grid of k and m (k m <= 2^21), one seed, ours and Gurobi
 	with the same cap, which stops each solver past it."""
-	instances = (ring_instances("scale", (4, 64), (16, 1024), 1) if context.smoke
-		else ring_instances("scale", SCALING_KS, SCALING_MS, 1, SCALING_MAX_VERTICES))
+	instances = (ring_instances_until_2026_12_11("scale", (4, 64), (16, 1024), 1) if context.smoke
+		else ring_instances_until_2026_12_11("scale", SCALING_KS, SCALING_MS, 1, SCALING_MAX_VERTICES))
 	return step_cycles(context, "scaling", "exact", instances=instances, repetitions=1 if not context.smoke else None)
 
 
 def scaling_limit_instances(smoke: bool) -> list[dict]:
 	"""The rings of the larger grid that the grid of step scaling does not have."""
 	if smoke:
-		return [item for item in ring_instances("scale", (4, 128), (16, 2048), 1, 2 ** 12)
+		return [item for item in ring_instances_until_2026_12_11("scale", (4, 128), (16, 2048), 1, 2 ** 12)
 			if not (item["k"] in (4, 64) and item["m"] in (16, 1024))]
 	in_scaling = lambda item: (item["k"] in SCALING_KS and item["m"] in SCALING_MS
 		and item["k"] * item["m"] <= SCALING_MAX_VERTICES)
-	return [item for item in ring_instances("scale", SCALING_LIMIT_KS, SCALING_LIMIT_MS, 1, SCALING_LIMIT_MAX_VERTICES)
+	return [item for item in ring_instances_until_2026_12_11("scale", SCALING_LIMIT_KS, SCALING_LIMIT_MS, 1, SCALING_LIMIT_MAX_VERTICES)
 		if not in_scaling(item)]
 
 
@@ -465,6 +599,12 @@ RULE_FIELDS = ("anchored", "probes", "closed_form", "pieces", "pieces_cut", "pie
 	"pieces_searched", "rational_anchored", "rational_probes", "rational_cycle_recoveries", "rational_anchor_recoveries")
 
 
+def eligible_by_name(out: Path, step: str) -> dict:
+	"""Name of each instance of the step -> whether it has an eligible polygon."""
+	path = out / step / "plan.json"
+	return {item["name"]: item["eligible"] for item in json.loads(path.read_text()) if "eligible" in item} if path.exists() else {}
+
+
 def write_rules_per_instance(out: Path, step: str, target: Path) -> int:
 	"""One row per instance and rule: median time over the repetitions, the
 	status and the counters of the first repetition, and the bounds of the exact
@@ -478,7 +618,8 @@ def write_rules_per_instance(out: Path, step: str, target: Path) -> int:
 	with target.open("w", newline="") as file:
 		writer = csv.writer(file, lineterminator="\n")
 		writer.writerow(["name", "k", "n", "largest", "rule", "ms", "status", "step", "exact", *RULE_FIELDS,
-			"exact_lower", "exact_upper"])
+			"exact_lower", "exact_upper", "eligible"])
+		eligible = eligible_by_name(out, step)
 		for (name, rule) in sorted(by):
 			reps = by[(name, rule)]
 			ours = reps[0]["ours"]
@@ -487,7 +628,7 @@ def write_rules_per_instance(out: Path, step: str, target: Path) -> int:
 				ours.get("step"), ours.get("exact"), *(ours.get(field, "") for field in RULE_FIELDS),
 				# The rational implementation reports its exact bounds as lower and upper.
 				*(paper1.number(ours.get(f"exact_{bound}", ours.get(bound)) if ours.get("exact") else None, 17)
-					for bound in ("lower", "upper"))])
+					for bound in ("lower", "upper")), eligible.get(name, "")])
 	return len(by)
 
 
@@ -537,7 +678,7 @@ def summarize_cycles(rows: list[dict]) -> dict:
 		calls = [row for repetitions in instances for row in repetitions]
 		first = [repetitions[0] for repetitions in instances]
 		ours = [paper1.median(row["ours"]["mean"] for row in repetitions) for repetitions in instances]
-		gurobi = [paper1.median(row["gurobi"]["total"] for row in repetitions) for repetitions in instances]
+		gurobi = [paper1.median(paper1.gurobi_total(row) for row in repetitions) for repetitions in instances]
 		exact = [row for row in first if row["ours"]["exact"]]
 		# Gurobi's objective against our proved lower bound L, per call.
 		below = []
@@ -627,7 +768,7 @@ def certified_summary(instances: list, ours: list) -> dict | None:
 	if not any(rows):
 		return None
 	certified = sum(1 for repetitions in rows if repetitions and repetitions[0]["gurobi"]["certified"]["status"] == 2)
-	baseline = [paper1.median(row["gurobi"]["total"] + row["gurobi"]["certified"]["mean"] for row in repetitions)
+	baseline = [paper1.median(paper1.gurobi_total(row) + row["gurobi"]["certified"]["mean"] for row in repetitions)
 		if repetitions else None for repetitions in rows]
 	pairs = [(b, o) for b, o, repetitions in zip(baseline, ours, rows)
 		if b and o and repetitions and repetitions[0]["gurobi"]["certified"]["status"] == 2]
@@ -638,9 +779,11 @@ def certified_summary(instances: list, ours: list) -> dict | None:
 		"baseline_faster_certified": sum(1 for b, o in pairs if b < o)}
 
 
-def summarize_large(rows: list[dict]) -> dict:
+def summarize_large(rows: list[dict], eligible: dict | None = None) -> dict:
 	"""The large cycles per family and k (name large-FAMILY-kK-mM-sS), and per
-	family and m, with the summary of summarize_cycles in each group."""
+	family and m, with the summary of summarize_cycles in each group. With
+	eligible (eligible_by_name), also the disjoint rings and the intersecting
+	ones with and without an eligible polygon."""
 	out = {}
 	for key in ("k", "m"):
 		groups: dict = {}
@@ -650,6 +793,13 @@ def summarize_large(rows: list[dict]) -> dict:
 			groups.setdefault(f"{family}-{key}{k if key == 'k' else m}", []).append(row)
 		for name, group in groups.items():
 			out[name] = summarize_cycles(group)["all"]
+	groups = {}
+	for row in rows if eligible else []:
+		family = row["name"].split("-")[1]
+		groups.setdefault(family if family == "disjoint" else
+			f"{family}-{'with' if eligible[row['name']] else 'without'}-eligible", []).append(row)
+	for name, group in groups.items():
+		out[name] = summarize_cycles(group)["all"]
 	out["all"] = summarize_cycles(rows)["all"]
 	return out
 
@@ -667,7 +817,8 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 		writer.writerow(["name", "k", "n", "step", "ours_ms", "gurobi_ms", "gurobi_build_ms", "gurobi_optimize_ms",
 			"gurobi_status", "gurobi_minus_L_rel", "anchored", "probes", "rational_anchor_recoveries",
 			"certified_status", "certify_ms", "ours_upper", "ours_exact_upper", "gurobi_outside",
-			"gurobi_outside_rel", "vertex_contacts", "coincident_contacts", "scale"])
+			"gurobi_outside_rel", "vertex_contacts", "coincident_contacts", "scale", "eligible"])
+		eligible = eligible_by_name(out, step)
 		for name in sorted(by):
 			reps = by[name]
 			ours, gurobi = reps[0]["ours"], reps[0]["gurobi"]
@@ -676,7 +827,7 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 			gap = "" if lower is None or objective is None else f"{(objective - lower) / max(1.0, abs(lower)):.3g}"
 			writer.writerow([name, reps[0]["k"], reps[0]["vertices"], ours["step"],
 				f"{paper1.median(row['ours']['mean'] for row in reps) * 1e3:.4g}",
-				f"{paper1.median(row['gurobi']['total'] for row in reps) * 1e3:.4g}",
+				f"{paper1.median(paper1.gurobi_total(row) for row in reps) * 1e3:.4g}",
 				*(paper1.number(paper1.milliseconds(paper1.gurobi_part(reps, part)), 4) for part in ("build", "optimize")),
 				gurobi["status"], gap, ours["anchored"], ours["probes"], ours["rational_anchor_recoveries"],
 				gurobi["certified"]["status"] if gurobi.get("certified") else "",
@@ -688,7 +839,8 @@ def write_per_instance(out: Path, target: Path, step: str = "cycles") -> int:
 				max((row["gurobi"].get("outside", 0) for row in reps), default="") if "outside" in gurobi else "",
 				f"{max(row['gurobi']['max_outside_distance'] for row in reps) / abs(ours['upper']):.3g}"
 				if "outside" in gurobi and ours.get("upper") else "",
-				ours.get("vertex_contacts", ""), ours.get("coincident_contacts", ""), reps[0].get("scale", "")])
+				ours.get("vertex_contacts", ""), ours.get("coincident_contacts", ""), reps[0].get("scale", ""),
+				eligible.get(name, "")])
 	return len(by)
 
 

@@ -77,12 +77,12 @@ step killed midway resumes case by case where it writes one file per case):
                    benchmarks/results-saved, in the formats the paper's
                    figure script reads) and a tarball of the outputs
 
---profile ctpp runs every step that the submitted paper and its supplement
-report, so that all of their numbers come from one revision on one machine
-(since 2026-12-11): build, check, paths-random, paths-fine, paths-rational,
-paths-proposals, paths-anchored, components, components-large, arithmetic,
-cycles, cycles-tolerant, cycles-large, cycles-large-tolerant,
-cycles-constructions and summary. The older --profile paper ran the steps of
+--profile ctpp runs every step that the paper reports, so that all of its
+numbers come from one revision on one machine: build, check, components,
+components-large, arithmetic, cycles, cycles-tolerant, cycles-large,
+cycles-large-tolerant and summary. The appendix of the extended version also
+reports paths-fine, paths-rational, paths-proposals, paths-anchored and
+cycles-constructions, run with --only. The older --profile paper ran the steps of
 the draft of 2026-11-18: build, check,
 paths-random, paths-fine, vertex-scaling-fine, paths-rational, paths-targets,
 paths-proposals, cycles, cycles-tolerant, paths-scaling and summary.
@@ -514,14 +514,12 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# Gurobi fails on the first set and not on the rings (scale, degeneracy).
 	"notes-0912": ["build", "check", "paths-proposals", "paths-anchored", "cycles", "cycles-large", "cycles-scaled",
 		"cycles-factors", "cycles-constructions", "summary"],
-	# Everything that the submitted paper (Section 4) and its supplement
-	# (Section S5) report, on one revision and one machine (11/12): the paths
-	# against Gurobi and the constructions of the TPP (S5), and the components,
-	# the arithmetic, Gurobi and the constructions in the method for the CTPP
-	# (Section 4 and Table S1).
-	"ctpp": ["build", "check", "paths-random", "paths-fine", "paths-rational", "paths-proposals", "paths-anchored",
-		"components", "components-large", "arithmetic", "cycles", "cycles-tolerant", "cycles-large",
-		"cycles-large-tolerant", "cycles-constructions", "summary"]}
+	# Everything that Section 5 of the paper reports, on one revision and one
+	# machine: the components, the arithmetic and Gurobi. The steps on the TPP
+	# (paths-fine, paths-rational, paths-proposals, paths-anchored) and
+	# cycles-constructions, only in the extended version, run with --only.
+	"ctpp": ["build", "check", "components", "components-large", "arithmetic", "cycles", "cycles-tolerant",
+		"cycles-large", "cycles-large-tolerant", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -824,7 +822,7 @@ def anchored_path_instance(family: str, k: int, m: int, seed: int) -> dict:
 	same generator and grid), s = t the midpoint of a random edge of the first
 	one (exact in binary64), and the path through the other k in ring order."""
 	import paper1_cycles
-	ring = paper1_cycles.ring_instances("ring", (k + 1,), (m,), seed + 1)
+	ring = paper1_cycles.ring_instances_until_2026_12_11("ring", (k + 1,), (m,), seed + 1)
 	ring = [item for item in ring if item["family"] == family][-1]
 	rng = random.Random(f"anchored-{family}-{k}-{m}-{seed}")
 	first = ring["polygons"][0]
@@ -1271,7 +1269,7 @@ def summarize(context: Context) -> dict:
 		rows = jsonl(sorted((out / step / "results").glob("*.jsonl")))
 		if rows:
 			import paper1_cycles
-			summary[key] = paper1_cycles.summarize_large(rows)
+			summary[key] = paper1_cycles.summarize_large(rows, paper1_cycles.eligible_by_name(out, step))
 	rows = jsonl(sorted((out / "paths-scaling" / "results").glob("*.jsonl")))
 	if rows:
 		table = scaling_table(rows)
@@ -1318,12 +1316,19 @@ def exact_optimal(run: dict) -> bool:
 		run["upper"] - run["lower"] <= 4e-16 * abs(run["upper"])
 
 
+def gurobi_total(row: dict) -> float:
+	"""Gurobi's time in one run of a cycle: the mean of the repeated calls when
+	the first took less than 0.05 s (the rule of ours, since 25/12)."""
+	return row["gurobi"].get("mean", row["gurobi"]["total"])
+
+
 def gurobi_part(reps: list[dict], part: str) -> float | None:
 	"""Median over the repetitions of one part of Gurobi's time: "build" (the
 	model, from the environment to setObjective) or "optimize" (optimize()
 	alone). The total, measured around both, stays in its own column; the
-	medians of the parts need not add up to the median of the total."""
-	return median(row["gurobi"].get(part) for row in reps if "gurobi" in row)
+	medians of the parts need not add up to the median of the total. In the
+	cycles, short calls are repeated and each part is the mean of the calls."""
+	return median(row["gurobi"].get(f"mean_{part}", row["gurobi"].get(part)) for row in reps if "gurobi" in row)
 
 
 def saved_paths_random(rows: list[dict], directory: Path) -> dict:
