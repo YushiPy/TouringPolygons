@@ -553,6 +553,73 @@ def step_cycles_constructions(context: Context) -> dict:
 		anchor=CONSTRUCTION_RULES, seconds=COMPONENT_LARGE_SECONDS)
 
 
+# The order of the boundaries without an eligible polygon (26/12): that of the input
+# (the paper's run) against first those at which the shortest tour so far bends
+# (eligible-lazy), and Gurobi, in turn in one process. On the corpus and the rings
+# with an eligible polygon the two must do the same work.
+ORDER_RULES = "eligible,eligible-lazy"
+ORDER_SECONDS = 100.0
+
+
+def two_small_instance(position: str, k: int, m: int, seed: int) -> dict:
+	"""Two small disjoint polygons and k - 2 large ones that contain the segment
+	between them in the interior: none is eligible and an optimal tour bends only
+	at the small ones, which are the last ones that are not consecutive (end) or
+	the first (start)."""
+	rng = random.Random(f"{k}-{m}-{seed}")
+	small = [paper1.convex_polygon(rng, (side * 2.0, 0), rng.uniform(0.6, 1), m, rng.uniform(0.5, 1), paper1.FINE_SCALE)
+		for side in (-1, 1)]
+	polygons = []
+	for _ in range(k - 2):
+		center = (rng.uniform(-0.1, 0.1), rng.uniform(-0.1, 0.1))
+		width, aspect = rng.uniform(2.0, 3.0), rng.uniform(0.6, 1)
+		polygons.append(paper1.convex_polygon(rng, center, width / aspect, m, aspect, paper1.FINE_SCALE))
+	first, second = (k - 3, k - 1) if position == "end" else (0, 2)
+	polygons.insert(first, small[0])
+	polygons.insert(second, small[1])
+	if has_eligible_polygon(polygons) or have_common_point(polygons):
+		raise SystemExit(f"two-small-{position}-k{k}-m{m}-s{seed}: an eligible polygon or a common point")
+	return {"name": f"two-small-{position}-k{k}-m{m}-s{seed}", "case": f"two-small-{position}", "k": k,
+		"regions": [], "polygons": polygons}
+
+
+def scattered_instances(seed: int, count: int) -> list[dict]:
+	"""Polygons of very different sizes and places, no eligible polygon and no
+	common point."""
+	import math
+	rng = random.Random(seed)
+	instances = []
+	while len(instances) < count:
+		k, m = rng.choice((4, 5, 6, 8, 12)), rng.choice((3, 4, 6, 12, 40))
+		spread, (low, high) = rng.choice((1, 2, 3)), rng.choice(((0.3, 1), (0.5, 3), (0.2, 4)))
+		polygons = []
+		for i in range(k):
+			for _ in range(60):
+				polygon = paper1.convex_polygon(rng, (rng.uniform(-spread, spread), rng.uniform(-spread, spread)),
+					math.exp(rng.uniform(math.log(low), math.log(high))), m, rng.uniform(0.4, 1), paper1.FINE_SCALE)
+				neighbours = polygons[-1:] + (polygons[:1] if i == k - 1 else [])
+				if len(polygon) >= 3 and all(meets_interior(*exact_integers([polygon, other])) for other in neighbours):
+					polygons.append(polygon)
+					break
+			else:
+				break
+		if len(polygons) < k or has_eligible_polygon(polygons) or have_common_point(polygons):
+			continue
+		instances.append({"name": f"scattered-{seed}-{len(instances)}-k{k}-m{m}", "case": "scattered", "k": k,
+			"regions": [], "polygons": polygons})
+	return instances
+
+
+def step_cycles_order(context: Context) -> dict:
+	small = context.smoke
+	instances = [two_small_instance(position, k, m, seed) for position in ("end", "start")
+		for k in ((8,) if small else (8, 16, 32, 64)) for m in ((64,) if small else (64, 512, 4096))
+		for seed in range(1 if small else 2)]
+	instances += [item for seed in (1, 2) for item in scattered_instances(seed, 5 if small else 400)]
+	instances += large_cycle_instances(small) + cycle_instances(context.cases(), small, context.args.limit)
+	return step_cycles(context, "cycles-order", "uncertified", instances=instances, anchor=ORDER_RULES, seconds=ORDER_SECONDS)
+
+
 def step_arithmetic(context: Context) -> dict:
 	"""4.2: binary64 first against the whole method in rational arithmetic,
 	on the corpus and the rings with m <= 512 (small and medium)."""
