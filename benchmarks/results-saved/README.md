@@ -8,7 +8,8 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
-| [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única do artigo 1 submetido (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
+| [paper1-dantzig-25d0bdf-2026-12-26](paper1-dantzig-25d0bdf-2026-12-26/summary.json) | A rodada do artigo 1 com os anéis novos de polígonos com interseções (30 com e 30 sem polígono elegível) e as chamadas curtas do Gurobi repetidas: a Seção 4 (`--profile ctpp`) e o apêndice da versão estendida sobre as implementações do TPP. Substitui a de 9d8a4d5 como fonte do artigo. Resumo [abaixo](#paper1-dantzig-25d0bdf-2026-12-26). |
+| [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única da versão anterior do artigo 1 (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
 | [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas de revisão de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
 | [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas de revisão de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
@@ -46,6 +47,47 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-25d0bdf-2026-12-26
+
+**Pergunta.** Os números do artigo 1 (CTPP) com anéis de polígonos com
+interseções em que metade não tem polígono elegível, e com o Gurobi medido pela
+mesma regra do nosso método nas chamadas curtas.
+
+**Formulação.** CTPP com polígonos convexos, ordem fixa e norma euclidiana.
+`python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8` na
+dantzig, commit 25d0bdf (tag `ctpp-paper-2`, branch a partir de 8815ab2, com o
+método da rodada 9d8a4d5), em 26/12, GCC 14.2 em C++26, Gurobi 13.0.3 (uma
+thread, tolerâncias padrão), oito processos fixados nos núcleos de desempenho;
+depois, com `--only`, paths-fine, paths-rational, paths-proposals,
+paths-anchored e cycles-constructions. Modo exato com tolerância 0 e modo
+tolerante com 1e-6 do comprimento do tour pelas médias dos vértices. Três
+repetições (uma em cycles-constructions). Limite de 12 h por chamada em
+components-large.
+
+**Resultados.**
+- Nenhuma falha nem limite de tempo; 1638/1638 e 120/120 ótimos certificados.
+- No primeiro conjunto e nos anéis disjuntos, tudo é idêntico à rodada 9d8a4d5
+  fora dos tempos.
+- Razão Gurobi/nosso, média geométrica, modo exato: 7,43 no primeiro conjunto
+  (8,24 antes, com o Gurobi chamado uma só vez) e 4,69 nos anéis: 9,49 nos 60
+  disjuntos, 3,02 nos 30 com interseções e polígono elegível e 1,79 nos 30 sem.
+  Modo tolerante: 38,3 e 13,4.
+- O nosso é mais rápido em 1620 das 1638 e em 114 das 120; as outras 6 são anéis
+  sem polígono elegível.
+- Sem os cortes, o tempo cresce 3,84 vezes (m = 64 e 512) e 69,5 vezes (m = 4096).
+- As três implementações do TPP dão os mesmos comprimentos nas 1728 instâncias;
+  nos anéis com interseções, as de Dror et al. e de Tan e Jiang levam 3,66 e
+  1,51 vezes o tempo da nossa.
+
+**Exatidão.** Os ótimos do nosso método passam no certificado em aritmética
+racional. O Gurobi é numérico: objetivo abaixo do ótimo em 49,1% das chamadas do
+primeiro conjunto.
+
+**Limitações.** Uma máquina e uma rodada. Nos 30 anéis sem polígono elegível, a
+implementação busca no máximo uma fronteira, porque para no primeiro tour que
+passa no certificado; eles não medem o custo de buscar todas. A etapa
+paths-random não foi repetida.
 
 ## paper1-dantzig-9d8a4d5-2026-12-11
 
