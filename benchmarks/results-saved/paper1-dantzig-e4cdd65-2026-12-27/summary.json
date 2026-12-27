@@ -1,0 +1,118 @@
+{
+ "output": "dantzig-e4cdd65",
+ "git": {
+  "revision": "e4cdd65b5504e51d4993b44b09db6979327fb439",
+  "branch": "ordem-fronteiras",
+  "dirty": false
+ },
+ "machine": {
+  "host": "dantzig",
+  "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900K",
+  "cpus": 24,
+  "system": "Linux 6.8.0-155-generic"
+ },
+ "workers": 8,
+ "pinned_cores": [
+  [
+   0,
+   1
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   4,
+   5
+  ],
+  [
+   6,
+   7
+  ],
+  [
+   8,
+   9
+  ],
+  [
+   10,
+   11
+  ],
+  [
+   12,
+   13
+  ],
+  [
+   14,
+   15
+  ],
+  [
+   16
+  ],
+  [
+   17
+  ],
+  [
+   18
+  ],
+  [
+   19
+  ],
+  [
+   20
+  ],
+  [
+   21
+  ],
+  [
+   22
+  ],
+  [
+   23
+  ]
+ ],
+ "gurobi_probe": {
+  "status": 2,
+  "objective": 4.472135951586859,
+  "build": 3.4122e-05,
+  "optimize": 0.000346029,
+  "total": 0.000380568
+ },
+ "steps": {},
+ "environment": {
+  "cxx_compiler": "/usr/bin/g++-14",
+  "cxx_version": [
+   "g++-14 (Ubuntu 14.2.0-4ubuntu2~24.04.2) 14.2.0"
+  ],
+  "cxx_flags_release": "-O3 -DNDEBUG",
+  "cxx_standard": "26",
+  "boost_include": "<repo>/.cache/deps/boost/boost_1_86_0",
+  "gmp_library": "/usr/lib/x86_64-linux-gnu/libgmp.so",
+  "gmp_include": "/usr/include/x86_64-linux-gnu",
+  "gmp_version": "6.3.0",
+  "gurobi_version": "13.0.3",
+  "os": "Ubuntu 24.04.3 LTS",
+  "cpu_max_mhz": "5200,0000"
+ },
+ "cycles_order_rings": {
+  "eligible": {
+   "instances": 30,
+   "gurobi_over_ours_geomean": 1.7769,
+   "gurobi_faster": 6
+  },
+  "eligible-lazy": {
+   "instances": 30,
+   "gurobi_over_ours_geomean": 3.8774,
+   "gurobi_faster": 0
+  },
+  "eligible-rebuild": {
+   "instances": 30,
+   "gurobi_over_ours_geomean": 3.8983,
+   "gurobi_faster": 0
+  },
+  "eligible-geometry": {
+   "instances": 30,
+   "gurobi_over_ours_geomean": 3.86,
+   "gurobi_faster": 0
+  }
+ }
+}
