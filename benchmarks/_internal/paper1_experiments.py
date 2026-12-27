@@ -484,6 +484,7 @@ STEP_TOOLS = {
 	"components": [CYCLE_TOOL], "components-large": [CYCLE_TOOL], "arithmetic": [CYCLE_TOOL], "scaling": [CYCLE_TOOL],
 	"scaling-limit": [CYCLE_TOOL], "components-noclosed": [CYCLE_TOOL], "bound-grid": [CYCLE_TOOL],
 	"cycles-scaled": [CYCLE_TOOL], "cycles-constructions": [CYCLE_TOOL], "cycles-factors": [CYCLE_TOOL], "cycles-order": [CYCLE_TOOL],
+	"cycles-order-rings": [CYCLE_TOOL],
 	"paths-anchored": ["tpp-convex-path-benchmark"],
 }
 PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-scaling-fine", "paths-rational",
@@ -1598,6 +1599,7 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("cycles-constructions", lambda context: __import__("paper1_cycles").step_cycles_constructions(context)),
 	("cycles-factors", lambda context: __import__("paper1_cycles").step_cycles_factors(context)),
 	("cycles-order", lambda context: __import__("paper1_cycles").step_cycles_order(context)),
+	("cycles-order-rings", lambda context: __import__("paper1_cycles").step_cycles_order_rings(context)),
 	("paths-scaling", step_paths_scaling),
 	("summary", write_summary),
 ]

@@ -622,6 +622,21 @@ def step_cycles_order(context: Context) -> dict:
 	return step_cycles(context, "cycles-order", "uncertified", instances=instances, anchor=ORDER_RULES, seconds=ORDER_SECONDS)
 
 
+# The 30 rings of the paper without an eligible polygon (27/12), with the paper's
+# protocol: the method of the paper's run, the order of the boundaries alone
+# (eligible-lazy), the order and the exact cycle rebuilt from the geometry of a tour
+# (eligible-rebuild), and these with the pieces discarded by value and searched by
+# turns (eligible-geometry). Gurobi runs in the same process.
+ORDER_RINGS_RULES = "eligible,eligible-lazy,eligible-rebuild,eligible-geometry"
+
+
+def step_cycles_order_rings(context: Context) -> dict:
+	instances = [item for item in large_cycle_instances(context.smoke) if not has_eligible_polygon(item["polygons"])]
+	if not context.smoke and len(instances) != 30:
+		raise SystemExit(f"{len(instances)} rings without an eligible polygon, not 30")
+	return step_cycles(context, "cycles-order-rings", "exact", instances=instances, anchor=ORDER_RINGS_RULES)
+
+
 def step_arithmetic(context: Context) -> dict:
 	"""4.2: binary64 first against the whole method in rational arithmetic,
 	on the corpus and the rings with m <= 512 (small and medium)."""
