@@ -50,9 +50,9 @@
 // proposals come from the coordinate-descent sweeps, before Algorithm S4.2).
 // INPUT.json: {"instances": [{"name": ..., "polygons": [[[x, y], ...], ...]}]}
 // One JSON line per instance and repetition. Within a repetition the two
-// solvers run in a rotating order. Our calls shorter than 0.05 s are repeated
-// back to back: "seconds" is the first call and "mean" the average of the
-// block that follows it. SECONDS caps each of our calls (Interrupted, status 6).
+// solvers run in a rotating order. The calls of either one shorter than 0.05 s
+// are repeated back to back: "seconds" (Gurobi: "total") is the first call and
+// "mean" the average of the block that follows it. SECONDS caps each of our calls (Interrupted, status 6).
 // Gurobi: the model with unit normals, default parameters and one thread,
 // built at every call, as in tpp-convex-vertex-scaling. Its memory is capped at
 // three quarters of the machine's (status 17, MEM_LIMIT, past it), so that an
@@ -86,7 +86,7 @@ using Clock=std::chrono::steady_clock;
 double since(Clock::time_point began){return std::chrono::duration<double>(Clock::now()-began).count();}
 void json(std::ostream &out,double value){if(std::isfinite(value))out<<value;else out<<"null";}
 
-struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quiet_NaN(),build=0,optimize=0,total=0;std::vector<Vector2> points;};
+struct GurobiRun{int status=0;double objective=std::numeric_limits<double>::quiet_NaN(),build=0,optimize=0,total=0;std::vector<Vector2> points;double mean=0,mean_build=0,mean_optimize=0;size_t calls=0;};
 
 // Gurobi's visit points against their polygons (paper 1, Section 4.4, note of
 // 08/12): each binary64 point is tested in rational arithmetic, exactly, and
@@ -175,12 +175,25 @@ GurobiRun gurobi(const Polygons &p,GRBEnv &env,double seconds=std::numeric_limit
     }
     return run;
 }
+// The rule of ours: a first call under 0.05 s is repeated until the additional
+// calls take 0.05 s in total, and their means are the times of the run. Every
+// call builds the model again. The solution is that of the first call.
+GurobiRun gurobi_repeated(const Polygons &p,GRBEnv &env,double seconds) {
+    GurobiRun run=gurobi(p,env,seconds);
+    run.mean=run.total;run.mean_build=run.build;run.mean_optimize=run.optimize;
+    if(run.total<0.05&&run.status!=GRB_MEM_LIMIT) {
+        double total=0,build=0,optimize=0;
+        do{const auto again=gurobi(p,env,seconds);total+=again.total;build+=again.build;optimize+=again.optimize;++run.calls;}while(total<0.05);
+        run.mean=total/double(run.calls);run.mean_build=build/double(run.calls);run.mean_optimize=optimize/double(run.calls);
+    }
+    return run;
+}
 #else
 // Built without Gurobi: only the configurations without it (solo, solo-tolerant,
 // solo-width) run, which is all that the steps components, components-large,
 // arithmetic and cycles-constructions of paper 1 need.
 struct GRBEnv{};
-GurobiRun gurobi(const Polygons &,GRBEnv &,double=0){throw std::logic_error("built without Gurobi");}
+GurobiRun gurobi_repeated(const Polygons &,GRBEnv &,double=0){throw std::logic_error("built without Gurobi");}
 #endif
 
 // Gurobi with certification (paper 1, Section 4): Gurobi's visit points, rebuilt
@@ -392,7 +405,7 @@ int run(int argc,char **argv) {
                 for(size_t turn=0;turn<solvers;++turn) {
                     const size_t which=(turn+size_t(repeat))%solvers;
                     if(which<anchors.size())mine[which]=ours(p,seconds,gap,tolerant,anchors[which],config=="solo-width");
-                    else socp=gurobi(p,env,seconds);
+                    else socp=gurobi_repeated(p,env,seconds);
                 }
                 const CertifiedRun proof=config=="exact"?certify(p,socp.points):CertifiedRun{};
                 if(!with_gurobi) {
@@ -409,7 +422,8 @@ int run(int argc,char **argv) {
                         <<",\"repeat\":"<<repeat<<",\"config\":\""<<config<<"\",\"anchor_rule\":\""<<anchor_names[a]<<"\",\"gap\":"<<gap<<scale;
                     print(mine[a],p);
                     std::cout<<",\"gurobi\":{\"status\":"<<socp.status<<",\"objective\":";json(std::cout,socp.objective);
-                    std::cout<<",\"build\":"<<socp.build<<",\"optimize\":"<<socp.optimize<<",\"total\":"<<socp.total;
+                    std::cout<<",\"build\":"<<socp.build<<",\"optimize\":"<<socp.optimize<<",\"total\":"<<socp.total
+                        <<",\"mean\":"<<socp.mean<<",\"mean_build\":"<<socp.mean_build<<",\"mean_optimize\":"<<socp.mean_optimize<<",\"calls\":"<<socp.calls;
                     if(!socp.points.empty()) {
                         const auto f=feasibility(p,socp.points);
                         std::cout<<",\"outside\":"<<f.outside<<",\"max_outside_distance\":"<<f.max_distance;

@@ -896,9 +896,9 @@ Cada solver é julgado pelo próprio critério: "resolvida" é o `is_optimal` do
 ## Artigo 1 (CTPP)
 
 O guia de reprodução do artigo, em inglês, está no [README principal](../README.md#reproducing-the-ctpp-paper):
-a tag `ctpp-paper`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
+a tag `ctpp-paper-2`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
 tabela. O resumo da rodada do artigo está em
-[`results-saved/paper1-dantzig-9d8a4d5-2026-12-11`](results-saved/paper1-dantzig-9d8a4d5-2026-12-11).
+[`results-saved/paper1-dantzig-25d0bdf-2026-12-26`](results-saved/paper1-dantzig-25d0bdf-2026-12-26).
 
 ```bash
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
@@ -907,11 +907,11 @@ python3 benchmarks/tpp.py jobs log paper1-experiments --follow
 ```
 
 A lógica vive em `benchmarks/_internal/paper1_experiments.py` (etapas e perfis) e
-`paper1_cycles.py` (as etapas de ciclos). O perfil `ctpp` roda exatamente o que o artigo e o
-suplemento relatam: `build`, `check`, `paths-random`, `paths-fine`, `paths-rational`,
-`paths-proposals`, `paths-anchored`, `cycles`, `cycles-tolerant`, `cycles-large`,
-`cycles-large-tolerant`, `components`, `components-large`, `arithmetic`,
-`cycles-constructions` e `summary`. Os outros perfis e etapas (`paper`, `notes-0912`,
+`paper1_cycles.py` (as etapas de ciclos). O perfil `ctpp` roda exatamente o que o artigo
+relata: `build`, `check`, `components`, `components-large`, `arithmetic`, `cycles`,
+`cycles-tolerant`, `cycles-large`, `cycles-large-tolerant` e `summary`. As etapas da versão
+estendida (`paths-fine`, `paths-rational`, `paths-proposals`, `paths-anchored` e
+`cycles-constructions`) rodam com `--only`. Os outros perfis e etapas (`paper`, `notes-0912`,
 `scaling`, o B&B, as capturas, `bound-grid` etc.) respondem a perguntas de rascunhos
 anteriores e não alimentam o artigo submetido; `--help` lista todos.
 

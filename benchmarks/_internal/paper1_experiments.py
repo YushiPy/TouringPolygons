@@ -77,12 +77,12 @@ step killed midway resumes case by case where it writes one file per case):
                    benchmarks/results-saved, in the formats the paper's
                    figure script reads) and a tarball of the outputs
 
---profile ctpp runs every step that the submitted paper and its supplement
-report, so that all of their numbers come from one revision on one machine
-(since 2026-12-11): build, check, paths-random, paths-fine, paths-rational,
-paths-proposals, paths-anchored, components, components-large, arithmetic,
-cycles, cycles-tolerant, cycles-large, cycles-large-tolerant,
-cycles-constructions and summary. The older --profile paper ran the steps of
+--profile ctpp runs every step that the paper reports, so that all of its
+numbers come from one revision on one machine: build, check, components,
+components-large, arithmetic, cycles, cycles-tolerant, cycles-large,
+cycles-large-tolerant and summary. The appendix of the extended version also
+reports paths-fine, paths-rational, paths-proposals, paths-anchored and
+cycles-constructions, run with --only. The older --profile paper ran the steps of
 the draft of 2026-11-18: build, check,
 paths-random, paths-fine, vertex-scaling-fine, paths-rational, paths-targets,
 paths-proposals, cycles, cycles-tolerant, paths-scaling and summary.
@@ -197,12 +197,13 @@ class Context:
 		return self._cases
 
 
-# Seconds of each step in the run of the submitted paper (dantzig-9d8a4d5,
-# 11/12/2026, 8 workers); --plan prints them as the expected time.
-PAPER_STEP_SECONDS = {"build": 3, "check": 0, "paths-random": 702, "paths-fine": 818, "paths-rational": 735,
-	"paths-proposals": 98, "paths-anchored": 205, "cycles": 69, "cycles-tolerant": 38, "cycles-large": 372,
-	"cycles-large-tolerant": 336, "components": 1861, "components-large": 754, "arithmetic": 80,
-	"cycles-constructions": 180, "summary": 0}
+# Seconds of each step in the run of the paper (dantzig-25d0bdf, 26/12/2026,
+# 8 workers); --plan prints them as the expected time. The step paths-random is
+# not in that run, and its time is the one of dantzig-9d8a4d5 (11/12/2026).
+PAPER_STEP_SECONDS = {"build": 26, "check": 0, "paths-random": 702, "paths-fine": 818, "paths-rational": 736,
+	"paths-proposals": 96, "paths-anchored": 202, "cycles": 102, "cycles-tolerant": 70, "cycles-large": 500,
+	"cycles-large-tolerant": 456, "components": 1852, "components-large": 835, "arithmetic": 94,
+	"cycles-constructions": 257, "summary": 2}
 
 
 def format_minutes(seconds: float) -> str:
@@ -514,14 +515,12 @@ PROFILES = {"paper": ["build", "check", "paths-random", "paths-fine", "vertex-sc
 	# Gurobi fails on the first set and not on the rings (scale, degeneracy).
 	"notes-0912": ["build", "check", "paths-proposals", "paths-anchored", "cycles", "cycles-large", "cycles-scaled",
 		"cycles-factors", "cycles-constructions", "summary"],
-	# Everything that the submitted paper (Section 4) and its supplement
-	# (Section S5) report, on one revision and one machine (11/12): the paths
-	# against Gurobi and the constructions of the TPP (S5), and the components,
-	# the arithmetic, Gurobi and the constructions in the method for the CTPP
-	# (Section 4 and Table S1).
-	"ctpp": ["build", "check", "paths-random", "paths-fine", "paths-rational", "paths-proposals", "paths-anchored",
-		"components", "components-large", "arithmetic", "cycles", "cycles-tolerant", "cycles-large",
-		"cycles-large-tolerant", "cycles-constructions", "summary"]}
+	# Everything that Section 5 of the paper reports, on one revision and one
+	# machine: the components, the arithmetic and Gurobi. The steps on the TPP
+	# (paths-fine, paths-rational, paths-proposals, paths-anchored) and
+	# cycles-constructions, only in the extended version, run with --only.
+	"ctpp": ["build", "check", "components", "components-large", "arithmetic", "cycles", "cycles-tolerant",
+		"cycles-large", "cycles-large-tolerant", "summary"]}
 
 
 def step_build(context: Context) -> dict:
@@ -824,7 +823,7 @@ def anchored_path_instance(family: str, k: int, m: int, seed: int) -> dict:
 	same generator and grid), s = t the midpoint of a random edge of the first
 	one (exact in binary64), and the path through the other k in ring order."""
 	import paper1_cycles
-	ring = paper1_cycles.ring_instances("ring", (k + 1,), (m,), seed + 1)
+	ring = paper1_cycles.ring_instances_until_2026_12_11("ring", (k + 1,), (m,), seed + 1)
 	ring = [item for item in ring if item["family"] == family][-1]
 	rng = random.Random(f"anchored-{family}-{k}-{m}-{seed}")
 	first = ring["polygons"][0]
@@ -1277,7 +1276,7 @@ def summarize(context: Context) -> dict:
 		rows = jsonl(sorted((out / step / "results").glob("*.jsonl")))
 		if rows:
 			import paper1_cycles
-			summary[key] = paper1_cycles.summarize_large(rows)
+			summary[key] = paper1_cycles.summarize_large(rows, paper1_cycles.eligible_by_name(out, step))
 	rows = jsonl(sorted((out / "paths-scaling" / "results").glob("*.jsonl")))
 	if rows:
 		table = scaling_table(rows)
@@ -1324,12 +1323,19 @@ def exact_optimal(run: dict) -> bool:
 		run["upper"] - run["lower"] <= 4e-16 * abs(run["upper"])
 
 
+def gurobi_total(row: dict) -> float:
+	"""Gurobi's time in one run of a cycle: the mean of the repeated calls when
+	the first took less than 0.05 s (the rule of ours, since 25/12)."""
+	return row["gurobi"].get("mean", row["gurobi"]["total"])
+
+
 def gurobi_part(reps: list[dict], part: str) -> float | None:
 	"""Median over the repetitions of one part of Gurobi's time: "build" (the
 	model, from the environment to setObjective) or "optimize" (optimize()
 	alone). The total, measured around both, stays in its own column; the
-	medians of the parts need not add up to the median of the total."""
-	return median(row["gurobi"].get(part) for row in reps if "gurobi" in row)
+	medians of the parts need not add up to the median of the total. In the
+	cycles, short calls are repeated and each part is the mean of the calls."""
+	return median(row["gurobi"].get(f"mean_{part}", row["gurobi"].get(part)) for row in reps if "gurobi" in row)
 
 
 def saved_paths_random(rows: list[dict], directory: Path) -> dict:
@@ -1645,7 +1651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 	if args.plan:
 		print(f"output: {context.out}\nworkers: {context.workers} (cores: {len(context.cores) or 'no pinning'})")
 		print(f"Gurobi: {native_build.gurobi_home() or 'not found'}")
-		print("steps, with their time in the run of the paper (revision 9d8a4d5, 8 workers on an Intel Core i9-12900K):")
+		print("steps, with their time in the run of the paper (revision 25d0bdf, 8 workers on an Intel Core i9-12900K):")
 		total = 0.0
 		for name, _ in steps:
 			seconds = PAPER_STEP_SECONDS.get(name)
