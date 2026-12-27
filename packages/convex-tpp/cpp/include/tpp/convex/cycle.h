@@ -221,14 +221,12 @@ struct ConvexCycleDoubleOptions {
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
-    // Order of the boundaries without an eligible polygon (experiment, 26/12). 0: that
-    // of the input, after one anchored TPP at a vertex of every polygon. 1: the same
-    // TPPs, then first the boundaries at which the shortest tour found so far bends.
-    // 2: as 1, after a single TPP, at a vertex of the first polygon. 3: as 2, discarding
-    // the pieces whose lower bound exceeds the shortest tour so far. 4: as 3, searching
-    // the pieces by turns, smallest bound first. 5: as 4, also rebuilding the exact cycle
-    // from the geometry of a probe's tour. 6: as 2, with that rebuild alone.
-    int boundary_order = 0;
+    // Order of the boundaries without an eligible polygon (paper 1, Section 3.2). true:
+    // one anchored TPP, at a vertex of the first polygon, and then always the boundary at
+    // which the shortest tour so far makes the sharpest turn. false: the order of the
+    // input, after one anchored TPP at a vertex of every polygon (runs until 26/12). The
+    // answer is exact in both; no effect with refine_contacts.
+    bool bends_first = true;
     ConvexCycleAnchorChoice anchor_choice = ConvexCycleAnchorChoice::FewestVertices;
     // Cooperative checkpoints; default standalone solves have no deadline.
     // Interrupted retains only completed certificates; contacts may be empty.
@@ -287,14 +285,12 @@ struct ConvexCycleOptions {
     // subgradient cuts (every piece is searched) or the closed-form steps
     // (bisection alone). Both stay exact; the defaults are the method.
     bool subgradient_cuts = true, closed_form_steps = true;
-    // Order of the boundaries without an eligible polygon (experiment, 26/12). 0: that
-    // of the input, after one anchored TPP at a vertex of every polygon. 1: the same
-    // TPPs, then first the boundaries at which the shortest tour found so far bends.
-    // 2: as 1, after a single TPP, at a vertex of the first polygon. 3: as 2, discarding
-    // the pieces whose lower bound exceeds the shortest tour so far. 4: as 3, searching
-    // the pieces by turns, smallest bound first. 5: as 4, also rebuilding the exact cycle
-    // from the geometry of a probe's tour. 6: as 2, with that rebuild alone.
-    int boundary_order = 0;
+    // Order of the boundaries without an eligible polygon (paper 1, Section 3.2). true:
+    // one anchored TPP, at a vertex of the first polygon, and then always the boundary at
+    // which the shortest tour so far makes the sharpest turn. false: the order of the
+    // input, after one anchored TPP at a vertex of every polygon (runs until 26/12). The
+    // answer is exact in both; no effect with refine_contacts.
+    bool bends_first = true;
     // As in ConvexCycleDoubleOptions (rational anchored TPPs on intersecting polygons).
     ConvexHybridConstruction tpp_construction = ConvexHybridConstruction::Lazy;
 

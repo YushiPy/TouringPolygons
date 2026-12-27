@@ -841,7 +841,11 @@ runs the method of paper 1 without any feature sweep, in either arithmetic.
    anchored TPPs were measured and removed: they only made up for the missing
    straight step (campaign `anchor-eligible`). With `refine_contacts`, one
    anchored TPP at a vertex of every boundary still comes first, because it
-   seeds the contact refinement. On the hand-made cycles without an eligible
+   seeds the contact refinement. Without it (paper 1) and without an eligible
+   polygon, one anchored TPP at a vertex of P_1 comes first, and then always
+   the boundary at which the shortest tour so far makes the sharpest turn
+   (`bends_first`, since 27/12/2026). An optimal tour turns only at boundaries,
+   and the order does not affect the exactness. On the hand-made cycles without an eligible
    polygon, bands along the sides of a regular k-gon are the exact mode's
    structural worst case (F nearly constant on the boundary, exact anchored
    TPPs with thousands of bits; same campaign, `noeligible/`). Since

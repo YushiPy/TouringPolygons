@@ -80,7 +80,12 @@ interrupção, e o comprimento ótimo é o mesmo com as quatro regras.
 **Limitações.** Só anéis, em uma máquina. Os 90 anéis com polígono elegível não
 foram medidos aqui, porque neles a ordem não se aplica. As outras instâncias
 sem polígono elegível em que o Gurobi é mais rápido também ficaram fora. O
-padrão do código continua `boundary_order = 0`.
+padrão dessa revisão era a ordem da entrada (`boundary_order = 0`).
+
+**Decisão (27/12).** Só a ordem foi adotada, como padrão do código
+(`bends_first`). As outras mudanças e as etapas `cycles-order` e
+`cycles-order-rings` existem só na revisão e4cdd65. A regra `eligible-lazy` de
+lá é a `eligible` de agora, e a `eligible` de lá é a `eligible-inorder`.
 
 ## paper1-dantzig-9d8a4d5-2026-12-11
 

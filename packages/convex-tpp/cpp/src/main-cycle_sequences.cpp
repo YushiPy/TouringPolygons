@@ -13,7 +13,9 @@
 // Experiments of paper 1 (Sections 4.2 and 4.3), suffixes in any order after these:
 // "-nocuts" (no subgradient cuts: every piece is searched), "-noclosed" (no
 // closed-form steps: bisection alone) and "-rational" (the whole method in
-// rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first).
+// rational arithmetic, tpp_convex_solve_cycle, instead of binary64 first). And
+// "-inorder": without an eligible polygon, the boundaries in the order of the
+// input, as in the runs until 26/12, not first those at which the tour turns.
 // The construction of the anchored TPPs (note of 09/12), a suffix after the
 // others: "-eager" (every cone first, Dror et al.'s order), "-tanjiang" (Tan
 // and Jiang's scans on every TPP) or "-tjint" (ours on pairwise disjoint
@@ -215,7 +217,7 @@ CertifiedRun certify(const Polygons &p,const std::vector<Vector2> &points) {
 }
 
 struct OursRun{tpp::ConvexCycleDoubleResult result;std::optional<tpp::ConvexCycleResult> rational;double seconds=0,mean=0;size_t calls=0;};
-struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false;int order=0;
+struct Anchor{tpp::ConvexCycleAnchorChoice choice=tpp::ConvexCycleAnchorChoice::FewestVertices;bool straight=true,ends_first=true,cuts=true,closed=true,rational=false,bends_first=true;
     tpp::ConvexHybridConstruction construction=tpp::ConvexHybridConstruction::Lazy;};
 Anchor anchor_rule(const std::string &name) {
     Anchor a;std::string base=name;
@@ -227,8 +229,7 @@ Anchor anchor_rule(const std::string &name) {
         more=false;
         for(auto [suffix,flag]:{std::pair{std::string("-nocuts"),&a.cuts},std::pair{std::string("-noclosed"),&a.closed}})
             if(base.ends_with(suffix)){*flag=false;base.resize(base.size()-suffix.size());more=true;}
-        for(auto [suffix,value]:{std::pair{std::string("-bends"),1},std::pair{std::string("-lazy"),2},std::pair{std::string("-value"),3},std::pair{std::string("-turns"),4},std::pair{std::string("-geometry"),5},std::pair{std::string("-rebuild"),6}})
-            if(base.ends_with(suffix)){a.order=value;base.resize(base.size()-suffix.size());more=true;}
+        if(base.ends_with("-inorder")){a.bends_first=false;base.resize(base.size()-8);more=true;}
         if(base.ends_with("-rational")){a.rational=true;base.resize(base.size()-9);more=true;}
     }
     if(base.ends_with("-reflect")){a.straight=false;base.resize(base.size()-8);}
@@ -243,7 +244,7 @@ OursRun ours_rational(const Polygons &p,double seconds,const Anchor &anchor) {
     tpp::ConvexCycleOptions options;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.refine_contacts=false;options.max_seconds=seconds;
-    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.boundary_order=anchor.order;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.bends_first=anchor.bends_first;
     options.tpp_construction=anchor.construction;
     OursRun run;
     auto began=Clock::now();
@@ -263,7 +264,7 @@ OursRun ours(const Polygons &p,double seconds,double gap,bool boundary_search,co
     // that the configurations and anchor rules ask for. The gap is set apart
     // from boundary_search: the oracle configuration has a gap without it.
     tpp::ConvexCycleDoubleOptions options=tpp::tpp_convex_cycle_paper_options();
-    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.boundary_order=anchor.order;
+    options.subgradient_cuts=anchor.cuts;options.closed_form_steps=anchor.closed;options.bends_first=anchor.bends_first;
     options.tpp_construction=anchor.construction;
     options.anchor_choice=anchor.choice;options.straight_anchor=anchor.straight;options.anchor_ends_first=anchor.ends_first;
     options.max_gap=gap;options.max_seconds=seconds;
