@@ -8,6 +8,7 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper2-gomes-dantzig-1d0b6f5-2026-12-28](paper2-gomes-dantzig-1d0b6f5-2026-12-28/summary.json) | A nossa heurística (busca local iterada) e o B&B nas 45 instâncias públicas de Gomes, Marques, de Magalhães e dos Santos (SBPO 2026), de 15 a 2000 polígonos, contra os custos publicados. Resumo [abaixo](#paper2-gomes-dantzig-1d0b6f5-2026-12-28). |
 | [paper1-dantzig-a41ca11-2026-12-27](paper1-dantzig-a41ca11-2026-12-27/summary.json) | A rodada do artigo 1 com a ordem das fronteiras de `bends_first` nas instâncias sem polígono elegível: a Seção 4 e o apêndice da versão estendida sobre as implementações do TPP. Substitui a de 25d0bdf como fonte do artigo. Resumo [abaixo](#paper1-dantzig-a41ca11-2026-12-27). |
 | [paper1-dantzig-e4cdd65-2026-12-27](paper1-dantzig-e4cdd65-2026-12-27/summary.json) | Teste da ordem das fronteiras nos 30 anéis do artigo 1 sem polígono elegível (etapa `cycles-order-rings`, branch `ordem-fronteiras`, experimental): o método da rodada do artigo, só a ordem, a ordem com a reconstrução geométrica da rota exata e as quatro mudanças, contra o Gurobi. Por anel e regra em [`cycles-order-rings-per-instance.csv`](paper1-dantzig-e4cdd65-2026-12-27/cycles-order-rings-per-instance.csv); resumo [abaixo](#paper1-dantzig-e4cdd65-2026-12-27). |
 | [paper1-dantzig-25d0bdf-2026-12-26](paper1-dantzig-25d0bdf-2026-12-26/summary.json) | A rodada do artigo 1 com os anéis novos de polígonos com interseções (30 com e 30 sem polígono elegível) e as chamadas curtas do Gurobi repetidas: a Seção 4 (`--profile ctpp`) e o apêndice da versão estendida sobre as implementações do TPP. Substituiu a de 9d8a4d5 como fonte do artigo. Resumo [abaixo](#paper1-dantzig-25d0bdf-2026-12-26). |
@@ -49,6 +50,42 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper2-gomes-dantzig-1d0b6f5-2026-12-28
+
+**Pergunta.** Como a nossa heurística e o nosso B&B se comparam com a heurística de colônia de formigas com GPU de
+Gomes, Marques, de Magalhães e dos Santos (SBPO 2026, doi 10.59254/sbpo-2026-232968) nas 45 instâncias deles?
+
+**Formulação.** Menor caminho entre dois pontos fixos que visita 15 a 2000 polígonos simples e disjuntos, em ordem livre.
+`python3 benchmarks/tpp.py paper2-experiments --profile gomes` na dantzig (Intel Core i9-12900K, 8 processos de uma thread,
+fixados nos núcleos de desempenho), commit 1d0b6f5 (branch `gomes`). Instâncias do repositório público deles, revisão
+1518541 (CC BY 4.0). Heurística: `--primal-ils 0.99`, 10 sementes, com os limites de tempo deles (10, 40, 180 e 360 s).
+B&B: certificado estrito, `U <= (1 + 1e-6) L`, 3 repetições de até 300 s, e uma execução de até 12 h com 60 polígonos.
+Os custos deles são os da Tabela 2 do artigo, coluna MMAS+LS, média de 10 execuções.
+
+**Resultados.**
+
+| Polígonos | Limite (s) | Custo deles sobre o nosso, médias (%) | Máximo (%) | Execuções nossas que igualam a média deles | Tempo mediano até igualar (s) |
+|---|---:|---:|---:|---:|---:|
+| 15 a 60 | 10 | 0,089 | 0,873 | 150 de 150 | 0,02 |
+| 100 a 350 | 40 | 0,907 | 2,025 | 146 de 150 | 3,16 |
+| 500 a 1000 | 180 | 2,169 | 3,768 | 90 de 90 | 24,76 |
+| 1500 e 2000 | 360 | 4,851 | 5,428 | 60 de 60 | 2,41 |
+
+- A nossa média é menor em 41 instâncias e empata em 4 (diferença de até 0,01, a precisão da tabela deles). Em 3 das
+  41 (35A, 35B e 45A) a diferença é menor que 0,1. Nas 45, o custo deles é 1,41% maior em média.
+- As 4 execuções que não igualam a média deles são de 150A e 200A, duas em cada.
+- O B&B certifica as 15 instâncias de até 60 polígonos: até 45 polígonos em no máximo 21 s, e 60A, 60B e 60C em 1914,
+  5069 e 3849 s. Nas 15, as 10 sementes da heurística chegam ao comprimento certificado. A média deles fica até 0,87%
+  acima dele.
+
+**Exatidão.** Os limites inferiores são provados (certificado estrito), e "certificado" é um gap relativo de até 1e-6. Acima
+de 60 polígonos não há limite inferior, e os comprimentos são só factíveis. Os 489 caminhos passaram na validação
+independente contra os polígonos originais, e de novo em outra máquina.
+
+**Limitações.** O código deles não foi executado: os custos são os publicados, com dois decimais, obtidos com um
+i7-12700K e uma GPU RTX 4090 ou 5090. A comparação é por limite de tempo, em máquinas diferentes. Dados brutos: local, em
+`benchmarks/workspace/experiments/dantzig-1d0b6f5-gomes`.
 
 ## paper1-dantzig-a41ca11-2026-12-27
 

@@ -1,0 +1,199 @@
+{
+ "output": "dantzig-1d0b6f5-gomes",
+ "smoke": false,
+ "git": {
+  "revision": "1d0b6f5abedc1bb0b9c115716e53c9003e218e61",
+  "branch": "gomes",
+  "dirty": false
+ },
+ "tag": null,
+ "machine": {
+  "host": "dantzig",
+  "cpu_model": "12th Gen Intel(R) Core(TM) i9-12900K",
+  "cpus": 24,
+  "memory_bytes": 134798602240,
+  "system": "Linux 6.8.0-155-generic"
+ },
+ "performance_cores": [
+  [
+   0,
+   1
+  ],
+  [
+   2,
+   3
+  ],
+  [
+   4,
+   5
+  ],
+  [
+   6,
+   7
+  ],
+  [
+   8,
+   9
+  ],
+  [
+   10,
+   11
+  ],
+  [
+   12,
+   13
+  ],
+  [
+   14,
+   15
+  ]
+ ],
+ "workers": 8,
+ "binary_sha256": "4831941f1eda1acc587d32e085cc7eb01cbcffaa200eee3a66bd8502de324871",
+ "steps": {
+  "build": {
+   "seconds": 281.8,
+   "revision": "1d0b6f5abedc1bb0b9c115716e53c9003e218e61"
+  },
+  "gomes": {
+   "seconds": 7043.4,
+   "revision": "1d0b6f5abedc1bb0b9c115716e53c9003e218e61"
+  }
+ },
+ "protocol": {
+  "our_arguments_C": [
+   "--cycle",
+   "--absolute-gap",
+   "0",
+   "--relative-gap",
+   "0.0009990009990009992",
+   "--feasibility-tolerance",
+   "1e-08",
+   "--cycle-optimization",
+   "cache",
+   "--cycle-optimization",
+   "features",
+   "--cycle-optimization",
+   "root",
+   "--cycle-optimization",
+   "interval"
+  ],
+  "stopping_rule": "U <= (1 + eps) L with proved bounds, strict certificate; eps 1e-3 (Fekete's 0.1%) except Paula's collection and São Paulo (1e-6)",
+  "validation_tolerance": 1e-07,
+  "repetitions": 3,
+  "time_limits_s": {
+   "corpus": 300,
+   "extension": 900,
+   "long": 86400
+  },
+  "fekete": {
+   "upstream_commit": "5cd84507c2409caf47c524f60bdd3b96453f0e15",
+   "eps": 0.001,
+   "A": "CHR root, one thread per logical CPU of the performance cores, one run at a time",
+   "B": "CHR root, one thread, one run per performance core"
+  },
+  "paula_campaign": {
+   "seeds": 10,
+   "ils_seconds": 1200,
+   "bnb_seconds": 86400
+  },
+  "sao_paulo": {
+   "offset": [
+    314000,
+    7345000
+   ],
+   "threads": 8,
+   "frontier_mib": 512
+  },
+  "scaling": {
+   "sizes": [
+    5,
+    10,
+    15,
+    20,
+    25,
+    30,
+    40,
+    50,
+    60,
+    70,
+    80,
+    100,
+    120
+   ],
+   "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5
+   ],
+   "stop_after": 2
+  },
+  "ablation": {
+   "seed": 20261022,
+   "cases": 60,
+   "min_calls": 1000,
+   "seconds": 40
+  },
+  "oracle_gurobi": {
+   "seed": 20261021,
+   "cases": 40,
+   "min_calls": 1000,
+   "kept_per_case": 400
+  },
+  "memory_guard_bytes": 13479860224
+ },
+ "gomes": {
+  "instances": 45,
+  "runs": 489,
+  "valid": 489,
+  "ours_better": 41,
+  "ties": 4,
+  "theirs_better": 0,
+  "blocks": {
+   "10s": {
+    "instances": 15,
+    "mean_theirs_over_ours": 0.0008902415630474373,
+    "runs": 150,
+    "runs_reaching_theirs": 150
+   },
+   "40s": {
+    "instances": 15,
+    "mean_theirs_over_ours": 0.009070242722748019,
+    "runs": 150,
+    "runs_reaching_theirs": 146
+   },
+   "180s": {
+    "instances": 9,
+    "mean_theirs_over_ours": 0.02168732830950061,
+    "runs": 90,
+    "runs_reaching_theirs": 90
+   },
+   "360s": {
+    "instances": 6,
+    "mean_theirs_over_ours": 0.04850868976533499,
+    "runs": 60,
+    "runs_reaching_theirs": 60
+   }
+  },
+  "bnb_certified": [
+   "15A",
+   "15B",
+   "15C",
+   "25A",
+   "25B",
+   "25C",
+   "35A",
+   "35B",
+   "35C",
+   "45A",
+   "45B",
+   "45C",
+   "60A",
+   "60B",
+   "60C"
+  ],
+  "bnb_open": {}
+ }
+}

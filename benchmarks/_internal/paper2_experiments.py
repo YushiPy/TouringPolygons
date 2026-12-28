@@ -963,7 +963,8 @@ def step_gomes(context: Context) -> dict:
 	specs.sort(key=lambda spec: -spec["seconds"])
 	rows = solve_all(context, specs, "gomes")
 	return {"repository": gomes.REPOSITORY, "revision": gomes.REVISION, "instances": len(instances), "runs": len(rows),
-		"valid": sum(row["valid"] for row in rows), "machine": workspace.machine_state(), "tag": git_tag(),
+		"valid": sum(row["valid"] for row in rows), "tag": git_tag(), "machine": {key: workspace.machine_state().get(key)
+			for key in ("host", "cpu_model", "cpus", "memory_bytes", "system")},
 		"cores": [list(core) for core in context.cores], "binary_sha256": context.setup_ours.get("binary_sha256")}
 
 
