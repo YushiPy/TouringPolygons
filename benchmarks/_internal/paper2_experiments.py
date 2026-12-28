@@ -53,6 +53,12 @@ run again; a step stopped midway resumes run by run):
   oracle-gurobi  oracle calls captured from C's B&B on 40 instances (seed 20261021,
                  as oracle-gurobi-corpus-mac-2026-10-21), at most 400 per instance,
                  replayed against Gurobi's SOCP of the same cycle
+  gomes          (profile gomes only) the 45 instances of Gomes, Marques, de Magalhães
+                 and dos Santos (SBPO 2026; gomes_instances.py): paths with fixed ends
+                 through 15 to 2000 polygons. Ours, one thread: the ILS with their time
+                 limits (10 to 360 s), 10 seeds, against the average costs they publish,
+                 and the B&B with U <= (1 + 1e-6) L up to 60 polygons (3 x 300 s; 60:
+                 one run of up to 12 h)
   summary        summary.json, CSVs per step, saved/paper2-<host>-<rev>-<date>/ (the
                  compact files and a README section for benchmarks/results-saved)
                  and a tarball of the outputs without inputs, logs and checkpoints
@@ -122,6 +128,11 @@ SCALING_SIZES = (5, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 100, 120)
 SCALING_STOP = 2  # consecutive sizes that do not certify
 ABLATION_SEED, ABLATION_CASES, ABLATION_SECONDS, ABLATION_MIN_CALLS = 20261022, 60, 40, 1000
 CAPTURE_SEED, CAPTURE_CASES, CAPTURE_SECONDS = 20261021, 40, 120
+# Step gomes: ILS seeds per instance (they report the average of 10 runs), and the B&B on up to
+# GOMES_BNB_SIZE polygons, of which those of that size run long (one run instead of three).
+GOMES_SEEDS, GOMES_BNB_SIZE, GOMES_BNB_SECONDS, GOMES_BNB_LONG_SECONDS = 10, 60, 300, 43200
+GOMES_FRONTIER_MIB = 2048
+GOMES_ARGUMENTS = ("--absolute-gap", "0", "--relative-gap", "1e-6")
 
 
 def _without(arguments: Sequence[str], optimization: str) -> list[str]:
@@ -147,8 +158,8 @@ ABLATION_VARIANTS = {
 }
 
 STEP_NAMES = ["build", "check", "fekete-ours", "fekete-theirs", "fekete-holes", "paula", "paula-long", "sao-paulo",
-	"smoothed", "world", "scaling", "ablation", "oracle-gurobi", "summary"]
-PROFILES = {"tspn": list(STEP_NAMES)}
+	"smoothed", "world", "scaling", "ablation", "oracle-gurobi", "gomes", "summary"]
+PROFILES = {"tspn": [name for name in STEP_NAMES if name != "gomes"], "gomes": ["build", "gomes", "summary"]}
 # Steps whose later phases need an earlier step's results.
 REQUIRES = {"paula-long": "paula", "ablation": "fekete-ours", "oracle-gurobi": "fekete-ours"}
 
@@ -163,7 +174,9 @@ class Context:
 		self.git = git
 		commit = (git.get("revision") or "unknown")[:7] + ("-dirty" if git.get("dirty") else "")
 		self.host = platform.node().split(".")[0]
-		label = f"{self.host}-{commit}" + ("-smoke" if self.smoke else "")
+		# The build of profile gomes has only our solver, so it has its own directory.
+		label = f"{self.host}-{commit}" + ("-gomes" if getattr(args, "profile", None) == "gomes" else "") + (
+			"-smoke" if self.smoke else "")
 		self.out = Path(args.output).resolve() if args.output else workspace.experiments_dir() / "paper2" / label
 		self.cores = performance_cores()
 		self.workers = args.workers or (len(self.cores) if self.cores else
@@ -269,10 +282,12 @@ def solve(context: Context, spec: dict, cpus: tuple[int, ...] | None) -> dict | 
 	spec["output"] (written once the run ends, so a stopped run is repeated).
 
 	spec: polygons, arguments, seconds, eps, output, fields (copied into the row),
-	and optionally initial_path, threads (CPUs to pin to: all of `cpus`) and memory."""
+	and optionally initial_path, threads (CPUs to pin to: all of `cpus`), memory, keep
+	(more result fields) and endpoints (start, target: a path instead of a closed tour)."""
 	from unordered_runner import SolverKilled, run_unordered_solver
 	from unordered_validation import validate_cycle
 	output = Path(spec["output"])
+	start, target = spec.get("endpoints") or ((0.0, 0.0), (0.0, 0.0))
 	if output.exists():
 		return read_json(output)
 	if context.stop.is_set():
@@ -287,7 +302,7 @@ def solve(context: Context, spec: dict, cpus: tuple[int, ...] | None) -> dict | 
 
 	began = time.monotonic()
 	try:
-		result = run_unordered_solver(context.tools["tpp-unordered"], (0.0, 0.0), (0.0, 0.0), polygons, -1, seconds,
+		result = run_unordered_solver(context.tools["tpp-unordered"], start, target, polygons, -1, seconds,
 			spec["arguments"], initial_path=spec.get("initial_path"),
 			process_timeout=seconds + max(120.0, 0.05 * seconds), on_start=started,
 			max_memory_bytes=spec.get("memory") or context.memory_guard(), on_memory_limit=memory_hits.append)
@@ -300,7 +315,7 @@ def solve(context: Context, spec: dict, cpus: tuple[int, ...] | None) -> dict | 
 	if context.stop.is_set() and not memory_hits:
 		return None  # stopped by the user: repeated on resume
 	row = {**spec.get("fields", {}), "seconds_limit": seconds, "regions": len(polygons),
-		**{key: result[key] for key in KEEP if key in result}}
+		**{key: result[key] for key in (*KEEP, *spec.get("keep", ())) if key in result}}
 	if "error" in result:
 		row["error"] = result["error"]
 	if "convex_oracle_seconds" in (result.get("profile") or {}):
@@ -311,8 +326,13 @@ def solve(context: Context, spec: dict, cpus: tuple[int, ...] | None) -> dict | 
 	if memory_hits:
 		row["memory_guard_bytes"] = memory_hits[0]
 	path = row.get("path") or []
-	validation = (validate_cycle(polygons, path, VALIDATION_TOLERANCE) if len(path) >= 2 else {"valid": False,
-		"status": "no tour"})
+	if len(path) < 2:
+		validation = {"valid": False, "status": "no tour"}
+	elif spec.get("endpoints"):
+		import gomes_instances
+		validation = gomes_instances.validate(start, target, polygons, path, VALIDATION_TOLERANCE)
+	else:
+		validation = validate_cycle(polygons, path, VALIDATION_TOLERANCE)
 	row["validation"] = {key: validation.get(key) for key in ("valid", "status", "recomputed_length",
 		"max_polygon_distance") if key in validation}
 	row["valid"] = bool(validation.get("valid"))
@@ -500,6 +520,8 @@ def step_build(context: Context) -> dict:
 	ours = fekete_reference.prepare_ours()
 	ours["fingerprint"] = ours["binary_sha256"]
 	built = {"tpp-unordered": ours["binary"]}
+	if getattr(context.args, "profile", None) == "gomes":  # it runs only our solver
+		return {"tools": built, "ours": ours, "fekete": {}}
 	if native_build.gurobi_home() is not None:
 		built[REPLAY_TOOL] = str(native_build.ensure_tool(REPLAY_TOOL, gurobi=True))
 	# An existing setup is kept as it is (its record names its build); otherwise build it.
@@ -910,6 +932,41 @@ def step_oracle_gurobi(context: Context) -> dict:
 
 # --------------------------------------------------------------------------- summary
 
+def step_gomes(context: Context) -> dict:
+	import gomes_instances as gomes
+	checkout = gomes.fetch()
+	instances = gomes.load(checkout)
+	if context.smoke:
+		instances = {key: instances[key] for key in ((15, "C"), (60, "A"), (2000, "C"))}
+	directory = context.step_dir("gomes") / "results"
+	specs = []
+	for (size, kind), item in instances.items():
+		common = {"polygons": item["polygons"], "endpoints": (item["start"], item["target"]), "eps": PAULA_EPS,
+			"keep": ("incumbent_history",)}
+		name = f"{size}{kind}"
+		seconds = gomes.time_limit(size)
+		for seed in range(int(context.limit(GOMES_SEEDS, 2))):
+			specs.append({**common, "seconds": context.limit(seconds, 3), "arguments": [*GOMES_ARGUMENTS, "--primal-ils",
+				"0.99", "--primal-ils-seed", str(seed)], "output": directory / "ils" / f"{name}-s{seed}.json",
+				"fields": {"name": name, "size": size, "kind": kind, "phase": "ils", "seed": seed}})
+		if size > GOMES_BNB_SIZE:
+			continue
+		long = size == GOMES_BNB_SIZE
+		seconds = context.limit(GOMES_BNB_LONG_SECONDS if long else GOMES_BNB_SECONDS, 5)
+		# The long runs start from a short ILS and use the second search mode, as paula-long.
+		extra = ["--primal-ils", repr(min(0.5, 60 / seconds)), "--lazy-oracles", "--dive-interval", "0"] if long else []
+		for repetition in range(1 if long else int(context.limit(REPETITIONS, 1))):
+			specs.append({**common, "seconds": seconds, "arguments": [*GOMES_ARGUMENTS, "--strict-certificate",
+				"--max-frontier-mib", str(GOMES_FRONTIER_MIB), *extra], "output": directory / "bnb" /
+				f"{name}-r{repetition}.json", "fields": {"name": name, "size": size, "kind": kind, "phase": "bnb",
+				"repetition": repetition}})
+	specs.sort(key=lambda spec: -spec["seconds"])
+	rows = solve_all(context, specs, "gomes")
+	return {"repository": gomes.REPOSITORY, "revision": gomes.REVISION, "instances": len(instances), "runs": len(rows),
+		"valid": sum(row["valid"] for row in rows), "machine": workspace.machine_state(), "tag": git_tag(),
+		"cores": [list(core) for core in context.cores], "binary_sha256": context.setup_ours.get("binary_sha256")}
+
+
 def latest(directory: Path) -> list[dict]:
 	return list(fekete_reference.latest_rows(fekete_reference.read_rows(directory / "runs.jsonl")).values())
 
@@ -1118,6 +1175,59 @@ def summarize_scaling(context: Context, saved: Path) -> dict:
 		"valid_tours": sum(row["valid"] for row in rows)}
 
 
+def summarize_gomes(context: Context, saved: Path) -> dict:
+	"""Our ILS against the published averages, and the B&B, per instance."""
+	import gomes_instances as gomes
+	rows = [read_json(path) for path in sorted((context.out / "gomes/results").glob("*/*.json"))]
+	rows = [row for row in rows if row]
+	if not rows:
+		return {}
+
+	def reached(row: dict, cost: float) -> float | None:
+		# The history is in the solver's internal scale: its last value is the final length.
+		# They print two decimals, so a tie counts as reached.
+		history = row.get("incumbent_history") or []
+		scale = row["upper_bound"] / history[-1][1] if history and history[-1][1] else math.nan
+		return next((seconds for seconds, value in history if value * scale <= cost + 0.005), None)
+
+	table = []
+	for size, kind in sorted({(row["size"], row["kind"]) for row in rows}):
+		group = [row for row in rows if (row["size"], row["kind"]) == (size, kind)]
+		ils = [row for row in group if row["phase"] == "ils" and row["valid"] and finite(row.get("upper_bound"))]
+		bnb = [row for row in group if row["phase"] == "bnb"]
+		theirs, costs = gomes.published(size, kind), [row["upper_bound"] for row in ils]
+		times = [reached(row, theirs) for row in ils]
+		lower = max((row["lower_bound"] for row in bnb if finite(row.get("lower_bound"))), default=None)
+		best = min([*costs, *(row["upper_bound"] for row in bnb if row["valid"] and finite(row.get("upper_bound")))],
+			default=None)
+		entry = {"name": f"{size}{kind}", "size": size, "kind": kind, "limit_s": gomes.time_limit(size), "theirs_mean": theirs,
+			"runs": len(ils), "ours_mean": statistics.fmean(costs) if costs else None, "ours_min": min(costs, default=None),
+			"ours_max": max(costs, default=None), "runs_reaching_theirs": sum(value is not None for value in times),
+			"median_s_to_reach": statistics.median(times) if times and None not in times else None,
+			"bnb_certified": bool(bnb) and all(row["certified"] for row in bnb) if bnb else None,
+			"bnb_median_s": statistics.median(row["seconds"] for row in bnb if finite(row.get("seconds"))) if bnb and all(
+				finite(row.get("seconds")) for row in bnb) else None,
+			"lower_bound": lower, "best_known": best}
+		entry["theirs_over_ours"] = theirs / entry["ours_mean"] - 1 if costs else None
+		entry["best_gap"] = best / lower - 1 if best and lower else None
+		table.append(entry)
+	rows_csv(saved / "gomes-per-instance.csv", table, list(table[0]))
+	blocks = {}
+	for limit in sorted({entry["limit_s"] for entry in table}):
+		group = [entry for entry in table if entry["limit_s"] == limit and entry["theirs_over_ours"] is not None]
+		if group:
+			blocks[f"{limit}s"] = {"instances": len(group), "mean_theirs_over_ours": statistics.fmean(entry[
+				"theirs_over_ours"] for entry in group), "runs": sum(entry["runs"] for entry in group),
+				"runs_reaching_theirs": sum(entry["runs_reaching_theirs"] for entry in group)}
+	# Their costs have two decimals: a difference below 0.01 is a tie.
+	differences = [entry["theirs_mean"] - entry["ours_mean"] for entry in table if entry["ours_mean"] is not None]
+	return {"instances": len(table), "runs": len(rows), "valid": sum(row["valid"] for row in rows),
+		"ours_better": sum(value > 0.01 for value in differences), "ties": sum(abs(value) <= 0.01 for value in differences),
+		"theirs_better": sum(value < -0.01 for value in differences), "blocks": blocks,
+		"bnb_certified": [entry["name"] for entry in table if entry["bnb_certified"]],
+		"bnb_open": {entry["name"]: entry["best_gap"] for entry in table if entry["bnb_certified"] is False}}
+
+
 def summarize_ablation(context: Context, saved: Path) -> dict:
 	rows = [read_json(path) for path in sorted((context.out / "ablation/results").glob("*/*.json"))]
 	rows = [row for row in rows if row]
@@ -1178,6 +1288,10 @@ def write_summary(context: Context) -> dict:
 		shutil.rmtree(saved)
 	saved.mkdir(parents=True)
 	check = read_json(context.out / "check/done.json") or {}
+	if not check:  # profile gomes has no step check
+		check = read_json(context.out / "gomes/done.json") or {}
+		check = {"tag": check.get("tag"), "machine": check.get("machine"), "performance_cores": check.get("cores"),
+			"binary_sha256": check.get("binary_sha256")}
 	steps = {}
 	for name in STEP_NAMES:
 		record = read_json(context.out / name / "done.json")
@@ -1199,6 +1313,7 @@ def write_summary(context: Context) -> dict:
 	summary["scaling"] = summarize_scaling(context, saved)
 	summary["ablation"] = summarize_ablation(context, saved)
 	summary["oracle_gurobi"] = summarize_oracle(context)
+	summary["gomes"] = summarize_gomes(context, saved)
 	summary = {key: value for key, value in summary.items() if value not in ({}, None) or key in ("tag",)}
 	write_json(saved / "summary.json", summary)
 	(saved / "README-section.md").write_text(readme_section(saved.name, summary))
@@ -1302,6 +1417,14 @@ def readme_section(name: str, summary: dict) -> str:
 	if oracle:
 		lines.append(f"- Oráculo contra o SOCP do Gurobi: {oracle['calls']} chamadas, razão Gurobi/nosso {paper1.number(oracle.get('gurobi_over_ours'), 3)} "
 			f"(média geométrica); Gurobi abaixo do nosso limite provado em {oracle['gurobi_below_lower']['count']}.")
+	gomes = summary.get("gomes") or {}
+	if gomes:
+		lines.append(f"- Gomes, Marques, de Magalhães e dos Santos (SBPO 2026), caminhos com extremos fixos: a nossa busca "
+			f"local iterada, com o limite de tempo deles e 1 thread, é melhor que a média publicada em {gomes['ours_better']} "
+			f"instâncias, empata em {gomes['ties']} e perde em {gomes['theirs_better']}; o B&B certifica "
+			f"{len(gomes['bnb_certified'])} (1e-6), abertas: "
+			+ (", ".join(f"{name} ({gap:.2%})" if gap is not None else name for name, gap in gomes["bnb_open"].items())
+			or "nenhuma") + ". Os custos deles são os do artigo, noutra máquina.")
 	lines += ["", "**Exatidão.** Os nossos limites são provados (certificado estrito); os do Fekete são numéricos "
 		"(SOCP do Gurobi), e os tours dele são validados à parte. \"Certificado\" é `U <= (1 + eps) L`, não ótimo "
 		"algébrico quando eps > 0.", "",
@@ -1385,6 +1508,12 @@ def plan(context: Context) -> list[dict]:
 		f"{ABLATION_CASES} x {len(ABLATION_VARIANTS)} variants x {r} x {ABLATION_SECONDS} s")
 	add("oracle-gurobi", 2 * CAPTURE_CASES, makespan([CAPTURE_SECONDS + 120] * CAPTURE_CASES, w)
 		+ makespan([60] * CAPTURE_CASES, w), f"{CAPTURE_CASES} captures x {CAPTURE_SECONDS} s, then replays")
+	from gomes_instances import SIZES, time_limit
+	long = [GOMES_BNB_LONG_SECONDS] * 3
+	short = [GOMES_BNB_SECONDS] * 3 * REPETITIONS * sum(size < GOMES_BNB_SIZE for size in SIZES)
+	ils = [time_limit(size) for size in SIZES for _ in range(3 * GOMES_SEEDS)]
+	add("gomes", len(long) + len(short) + len(ils), makespan(long + short + ils, w),
+		f"ILS 45 x {GOMES_SEEDS} seeds x 10-360 s; B&B on 15, three of them up to {GOMES_BNB_LONG_SECONDS // 3600} h")
 	add("summary", 0, 0)
 	return rows
 
@@ -1429,6 +1558,7 @@ STEPS: list[tuple[str, Callable[[Context], dict]]] = [
 	("scaling", step_scaling),
 	("ablation", step_ablation),
 	("oracle-gurobi", step_oracle_gurobi),
+	("gomes", step_gomes),
 	("summary", write_summary),
 ]
 assert [name for name, _ in STEPS] == STEP_NAMES
@@ -1437,7 +1567,8 @@ assert [name for name, _ in STEPS] == STEP_NAMES
 def parse(argv: Sequence[str] | None) -> argparse.Namespace:
 	parser = argparse.ArgumentParser(prog="tpp.py paper2-experiments", description=__doc__,
 		formatter_class=argparse.RawDescriptionHelpFormatter)
-	parser.add_argument("--profile", choices=sorted(PROFILES), help="a fixed set of steps (tspn: what paper 2 reports)")
+	parser.add_argument("--profile", choices=sorted(PROFILES), help="a fixed set of steps (tspn: what paper 2 reports; "
+		"gomes: only the comparison with Gomes et al., SBPO 2026)")
 	parser.add_argument("--smoke", action="store_true", help="tiny subsets and limits of seconds (separate output directory)")
 	parser.add_argument("--plan", action="store_true", help="print the steps, run counts and time estimates, and stop")
 	parser.add_argument("--only", action="append", choices=STEP_NAMES, help="run only this step (repeatable)")

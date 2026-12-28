@@ -14,6 +14,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "_internal"))
 
 import fekete_reference  # noqa: E402
+import gomes_instances  # noqa: E402
 import paper2_experiments as paper2  # noqa: E402
 import workspace  # noqa: E402
 
@@ -33,7 +34,7 @@ class PlanTests(unittest.TestCase):
 	def test_every_step_of_the_profile_has_a_plan_row(self):
 		with tempfile.TemporaryDirectory() as tmp:
 			rows = paper2.plan(context(tmp))
-		self.assertEqual([row["step"] for row in rows], paper2.PROFILES["tspn"])
+		self.assertEqual([row["step"] for row in rows], paper2.STEP_NAMES)
 		self.assertTrue(all(row["worst_s"] >= 0 for row in rows))
 
 	def test_plan_prints_without_running_anything(self):
@@ -64,6 +65,30 @@ class ProfileTests(unittest.TestCase):
 	def test_steps_must_be_chosen(self):
 		with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
 			paper2.parse([])
+
+
+class GomesTests(unittest.TestCase):
+	TEXT = "Small_2_A\n0 0\n10 0\n4 0 0 9 0 9 9 0 9\n2\n3 4 1 6 1 5 3\n4 2 -1 3 -1 3 1 2 1\n"
+
+	def test_the_format_is_read(self):
+		item = gomes_instances.parse(self.TEXT)
+		self.assertEqual((item["start"], item["target"]), ((0.0, 0.0), (10.0, 0.0)))
+		self.assertEqual([len(polygon) for polygon in item["polygons"]], [3, 4])
+		with self.assertRaises(ValueError):
+			gomes_instances.parse(self.TEXT.replace("3 4 1", "4 4 1"))
+
+	def test_the_validator_needs_the_ends_and_every_polygon(self):
+		item = gomes_instances.parse(self.TEXT)
+		ends = item["start"], item["target"], item["polygons"]
+		self.assertTrue(gomes_instances.validate(*ends, [(0, 0), (4, 1), (10, 0)], 1e-7)["valid"])
+		missed = gomes_instances.validate(*ends, [(0, 0), (10, 0)], 1e-7)
+		self.assertFalse(missed["valid"])
+		self.assertAlmostEqual(missed["max_polygon_distance"], 1.0)
+		self.assertFalse(gomes_instances.validate(*ends, [(0, 0), (4, 1), (9, 0)], 1e-7)["valid"])
+
+	def test_the_published_table_is_complete(self):
+		self.assertEqual(tuple(gomes_instances.PUBLISHED), gomes_instances.SIZES)
+		self.assertEqual(gomes_instances.published(60, "B"), 16061.23)
 
 
 class SelectionTests(unittest.TestCase):

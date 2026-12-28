@@ -954,6 +954,12 @@ por etapa e `saved/paper2-<host>-<commit>-<data>/` (o que vai para `results-save
 rascunho da seção do README). As entradas da Paula e de São Paulo são locais: só agregados
 e resultados por instância entram em `results-saved/`.
 
+A comparação com a heurística de Gomes, Marques, de Magalhães e dos Santos (SBPO 2026) tem
+um perfil próprio, `--profile gomes` (`build`, `gomes` e `summary`), que compila só o nosso solver e não precisa do Gurobi.
+Ela baixa as 45 instâncias públicas deles (CC BY 4.0) para o workspace, numa revisão fixa, e
+compara a nossa busca local iterada, com o limite de tempo deles e 10 sementes, com os custos
+publicados no artigo. O B&B roda nas instâncias de até 60 polígonos.
+
 ## Preservação de resultados
 
 Resultados e dados brutos novos permanecem locais e ignorados. Em
