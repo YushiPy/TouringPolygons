@@ -952,8 +952,10 @@ void checkpoint_identity() {
     std::filesystem::create_directories(directory);
     const auto file=(directory/"identity.ckpt").string();
     std::mt19937 rng(91223);std::uniform_int_distribution<int> coord(0,24);
-    size_t decomposed=0;
-    for(size_t trial=0;trial<6;++trial) {
+    size_t decomposed=0,trial=0;
+    // The random instances depend on the standard library, and few checkpoints have an
+    // open node that names a piece: draw more instances until one does.
+    for(;trial<6||(decomposed==0&&trial<200);++trial) {
         std::vector<tpp::TspnRegion> regions;
         for(size_t i=0;i<9;++i) {
             const double x=coord(rng),y=coord(rng);

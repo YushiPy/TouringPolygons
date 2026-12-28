@@ -1641,6 +1641,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 	except KeyboardInterrupt:
 		context.log("interrupted; the finished runs are saved, and the same command resumes")
 		return 130
+	except (SystemExit, Exception) as error:  # the reason also goes to log.txt, not only to the job's output
+		context.log(f"stopped: {type(error).__name__}: {error} (details: tpp.py jobs log paper2-experiments)")
+		raise
 	context.log(f"all steps done in {(time.monotonic() - began) / 3600:.2f} h; summary: {context.out / 'summary.json'}")
 	return 0
 
