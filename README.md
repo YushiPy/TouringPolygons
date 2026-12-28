@@ -166,13 +166,17 @@ material uses its files.
 
 The paper *Polynomial-time ε-optimal and exact methods for the closed touring
 polygons problem* (Birgin and Ushijima) reports experiments from a single run
-of revision `25d0bdf`, tagged `ctpp-paper-2`. Every number of Section 4, and of
+of revision `a41ca11`, tagged `ctpp-paper-3`. Every number of Section 4, and of
 the appendix of the extended version of the paper that compares three
 implementations for the TPP, comes from that run, and its compact outputs are in
-[`benchmarks/results-saved/paper1-dantzig-25d0bdf-2026-12-26`](benchmarks/results-saved/paper1-dantzig-25d0bdf-2026-12-26).
-An earlier version of the paper used revision `9d8a4d5`, tagged `ctpp-paper`
-([results](benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11)). It had
-other rings of intersecting polygons and called Gurobi only once per run.
+[`benchmarks/results-saved/paper1-dantzig-a41ca11-2026-12-27`](benchmarks/results-saved/paper1-dantzig-a41ca11-2026-12-27).
+Two earlier versions of the paper used the revisions `25d0bdf`, tagged
+`ctpp-paper-2` ([results](benchmarks/results-saved/paper1-dantzig-25d0bdf-2026-12-26)),
+and `9d8a4d5`, tagged `ctpp-paper`
+([results](benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11)). The first
+one searched the boundaries in the given order when no polygon is eligible. The
+second one also had other rings of intersecting polygons and called Gurobi only
+once per run.
 
 **Requirements.** Linux on x86-64 (macOS also works, but its times are not
 comparable); GCC 13 or later in C++23 mode (the paper used GCC 14.2 in C++26
@@ -184,7 +188,7 @@ the Python environment are installed without administrator rights by
 from the archive of Fekete et al. in the submodule `third_party/tspn-socg`,
 checked against its SHA-256.
 
-The tag `ctpp-paper-2` is the code of the run. The main branch has later changes
+The tag `ctpp-paper-3` is the code of the run. The main branch has later changes
 of the method, so use the tag to reproduce the numbers.
 
 **Run.**
@@ -192,7 +196,7 @@ of the method, so use the tag to reproduce the numbers.
 ```bash
 git clone --recurse-submodules https://github.com/YushiPy/TouringPolygons.git
 cd TouringPolygons
-git checkout ctpp-paper-2
+git checkout ctpp-paper-3
 ./scripts/install_dependencies.sh
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8

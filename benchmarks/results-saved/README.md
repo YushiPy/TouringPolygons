@@ -8,7 +8,9 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
-| [paper1-dantzig-25d0bdf-2026-12-26](paper1-dantzig-25d0bdf-2026-12-26/summary.json) | A rodada do artigo 1 com os anéis novos de polígonos com interseções (30 com e 30 sem polígono elegível) e as chamadas curtas do Gurobi repetidas: a Seção 4 (`--profile ctpp`) e o apêndice da versão estendida sobre as implementações do TPP. Substitui a de 9d8a4d5 como fonte do artigo. Resumo [abaixo](#paper1-dantzig-25d0bdf-2026-12-26). |
+| [paper1-dantzig-a41ca11-2026-12-27](paper1-dantzig-a41ca11-2026-12-27/summary.json) | A rodada do artigo 1 com a ordem das fronteiras de `bends_first` nas instâncias sem polígono elegível: a Seção 4 e o apêndice da versão estendida sobre as implementações do TPP. Substitui a de 25d0bdf como fonte do artigo. Resumo [abaixo](#paper1-dantzig-a41ca11-2026-12-27). |
+| [paper1-dantzig-e4cdd65-2026-12-27](paper1-dantzig-e4cdd65-2026-12-27/summary.json) | Teste da ordem das fronteiras nos 30 anéis do artigo 1 sem polígono elegível (etapa `cycles-order-rings`, branch `ordem-fronteiras`, experimental): o método da rodada do artigo, só a ordem, a ordem com a reconstrução geométrica da rota exata e as quatro mudanças, contra o Gurobi. Por anel e regra em [`cycles-order-rings-per-instance.csv`](paper1-dantzig-e4cdd65-2026-12-27/cycles-order-rings-per-instance.csv); resumo [abaixo](#paper1-dantzig-e4cdd65-2026-12-27). |
+| [paper1-dantzig-25d0bdf-2026-12-26](paper1-dantzig-25d0bdf-2026-12-26/summary.json) | A rodada do artigo 1 com os anéis novos de polígonos com interseções (30 com e 30 sem polígono elegível) e as chamadas curtas do Gurobi repetidas: a Seção 4 (`--profile ctpp`) e o apêndice da versão estendida sobre as implementações do TPP. Substituiu a de 9d8a4d5 como fonte do artigo. Resumo [abaixo](#paper1-dantzig-25d0bdf-2026-12-26). |
 | [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única da versão anterior do artigo 1 (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
 | [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas de revisão de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
 | [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas de revisão de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
@@ -47,6 +49,79 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-a41ca11-2026-12-27
+
+**Pergunta.** Os números do artigo 1 (CTPP) depois de adotar a ordem das
+fronteiras (`bends_first`) nas instâncias sem polígono elegível.
+
+**Formulação.** A de [`paper1-dantzig-25d0bdf-2026-12-26`](#paper1-dantzig-25d0bdf-2026-12-26),
+com as mesmas instâncias, máquina e versões: `python3 benchmarks/tpp.py
+paper1-experiments --workers 8` com `--only` para as etapas do perfil `ctpp` e
+para paths-fine, paths-rational, paths-proposals, paths-anchored e
+cycles-constructions, numa só rodada, na dantzig, commit a41ca11 (tag
+`ctpp-paper-3`), em 27/12. O código é o de 25d0bdf mais a ordem das fronteiras.
+
+**Resultados.**
+- Nenhuma falha nem limite de tempo; 1638/1638 e 120/120 ótimos certificados.
+- Fora dos tempos, tudo é idêntico à rodada 25d0bdf, menos nos 30 anéis sem
+  polígono elegível, em que os comprimentos ótimos são os mesmos e o número de
+  TPPs cai.
+- Razão Gurobi/nosso, média geométrica, modo exato: 7,40 no primeiro conjunto e
+  5,76 nos anéis (4,69 antes): 9,58 nos 60 disjuntos, 3,03 nos 30 com interseções
+  e polígono elegível e 3,95 nos 30 sem (1,79 antes). Modo tolerante: 38,1 e 17,9.
+- O nosso é mais rápido em 1620 das 1638 e em todas as 120 (114 antes).
+- Sem os cortes, o tempo cresce 4,84 vezes (m = 64 e 512) e 74,2 vezes (m = 4096).
+- As três implementações do TPP dão os mesmos comprimentos nas 1728 instâncias;
+  nos anéis com interseções, as de Dror et al. e de Tan e Jiang levam 3,06 e
+  1,39 vezes o tempo da nossa.
+
+**Exatidão.** Os ótimos do nosso método passam no certificado em aritmética
+racional. O Gurobi é numérico: objetivo abaixo do ótimo em 49,1% das chamadas do
+primeiro conjunto.
+
+**Limitações.** Uma máquina e uma rodada. Nos 30 anéis sem polígono elegível, a
+implementação para no primeiro tour que passa no certificado; eles não medem o
+custo de buscar todas as fronteiras. A etapa paths-random não foi repetida.
+
+## paper1-dantzig-e4cdd65-2026-12-27
+
+**Pergunta.** Sem polígono elegível, quanto do ganho das mudanças
+experimentais (`boundary_order`) vem só da ordem das fronteiras?
+
+**Formulação.** Os 30 anéis com interseção e sem polígono elegível do segundo
+conjunto do artigo 1. `python3 benchmarks/tpp.py paper1-experiments --workers 8
+--only build --only check --only cycles-order-rings --only summary` na dantzig,
+commit e4cdd65 (branch `ordem-fronteiras`, árvore limpa), em 27/12, GCC 14.2 em
+C++26, Gurobi 13.0.3 (uma thread). Modo exato (gap zero), limite de 600 s por
+chamada, três repetições, com todas as regras e o Gurobi no mesmo processo.
+
+**Resultado.** Tempo do Gurobi dividido pelo nosso, em média geométrica das
+medianas por anel:
+
+| Regra | Mudanças | Gurobi / nosso | Gurobi mais rápido em |
+|---|---|---:|---:|
+| `eligible` | nenhuma (rodada do artigo) | 1,78 | 6 de 30 |
+| `eligible-lazy` | um só TPP no começo, e primeiro as fronteiras em que a rota mais curta até então vira | 3,88 | 0 |
+| `eligible-rebuild` | a ordem e a reconstrução geométrica da rota exata | 3,90 | 0 |
+| `eligible-geometry` | as duas, o descarte por comprimento e a busca em turnos | 3,86 | 0 |
+
+O ganho vem da ordem. A reconstrução geométrica não mudou os contadores da
+busca em nenhum dos 30 anéis, e as diferenças entre as três últimas linhas são
+do tamanho da variação entre repetições (3,81 a 3,94 com `eligible-lazy`).
+
+**Exatidão.** Todas as nossas chamadas (360) terminaram com certificado exato, sem
+interrupção, e o comprimento ótimo é o mesmo com as quatro regras.
+
+**Limitações.** Só anéis, em uma máquina. Os 90 anéis com polígono elegível não
+foram medidos aqui, porque neles a ordem não se aplica. As outras instâncias
+sem polígono elegível em que o Gurobi é mais rápido também ficaram fora. O
+padrão dessa revisão era a ordem da entrada (`boundary_order = 0`).
+
+**Decisão (27/12).** Só a ordem foi adotada, como padrão do código
+(`bends_first`). As outras mudanças e as etapas `cycles-order` e
+`cycles-order-rings` existem só na revisão e4cdd65. A regra `eligible-lazy` de
+lá é a `eligible` de agora, e a `eligible` de lá é a `eligible-inorder`.
 
 ## paper1-dantzig-25d0bdf-2026-12-26
 

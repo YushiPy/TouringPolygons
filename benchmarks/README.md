@@ -896,9 +896,9 @@ Cada solver é julgado pelo próprio critério: "resolvida" é o `is_optimal` do
 ## Artigo 1 (CTPP)
 
 O guia de reprodução do artigo, em inglês, está no [README principal](../README.md#reproducing-the-ctpp-paper):
-a tag `ctpp-paper-2`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
+a tag `ctpp-paper-3`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
 tabela. O resumo da rodada do artigo está em
-[`results-saved/paper1-dantzig-25d0bdf-2026-12-26`](results-saved/paper1-dantzig-25d0bdf-2026-12-26).
+[`results-saved/paper1-dantzig-a41ca11-2026-12-27`](results-saved/paper1-dantzig-a41ca11-2026-12-27).
 
 ```bash
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan

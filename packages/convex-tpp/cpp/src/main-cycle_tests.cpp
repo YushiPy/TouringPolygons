@@ -1515,10 +1515,11 @@ void anchor_choices() {
         auto same=[&](const tpp::ConvexCycleCertificateResult &c,const std::string &what) {
             require(c.lower_bound<=reference.certificate.upper_bound&&reference.certificate.lower_bound<=c.upper_bound,name+": "+what+" length");
         };
-        for(const auto &[choice,straight,ends_first]:rules) {
+        for(const auto &[choice,straight,ends_first]:rules)for(const bool bends_first:{true,false}) {
+            if(!straight&&!bends_first)continue; // slow, and no longer the method
             const std::string rule=std::string(choice==Choice::FewestVertices?"eligible":"every")+(ends_first?"":"-peredge")+
-                (straight?"":"-reflect");
-            tpp::ConvexCycleDoubleOptions options;options.refine_contacts=false;options.float_polish=false;
+                (straight?"":"-reflect")+(bends_first?"":"-inorder");
+            tpp::ConvexCycleDoubleOptions options;options.bends_first=bends_first;options.refine_contacts=false;options.float_polish=false;
             options.anchor_choice=choice;options.straight_anchor=straight;options.anchor_ends_first=ends_first;
             const auto r=tpp::tpp_convex_solve_cycle_double(p,options);
             require(r.method_step>=1&&!r.exact_contacts.empty(),name+" ("+rule+"): no exact cycle: "+r.diagnostic);
@@ -1531,7 +1532,7 @@ void anchor_choices() {
                     reference.certificate.lower_bound<=g.certificate.upper_bound&&
                     g.certificate.upper_bound-g.certificate.lower_bound<=1e-6+1e-9*std::abs(g.certificate.upper_bound),
                     name+" ("+rule+", tolerant): bounds enclose the optimum");
-            tpp::ConvexCycleOptions rational;rational.refine_contacts=false;rational.anchor_choice=choice;
+            tpp::ConvexCycleOptions rational;rational.refine_contacts=false;rational.anchor_choice=choice;rational.bends_first=bends_first;
             rational.straight_anchor=straight;rational.anchor_ends_first=ends_first;
             const auto q=tpp::tpp_convex_solve_cycle(p,rational);
             require(solved(q),name+" ("+rule+", rational): "+q.diagnostic);

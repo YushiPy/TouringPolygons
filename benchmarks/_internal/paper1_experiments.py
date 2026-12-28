@@ -197,13 +197,13 @@ class Context:
 		return self._cases
 
 
-# Seconds of each step in the run of the paper (dantzig-25d0bdf, 26/12/2026,
+# Seconds of each step in the run of the paper (dantzig-a41ca11, 27/12/2026,
 # 8 workers); --plan prints them as the expected time. The step paths-random is
 # not in that run, and its time is the one of dantzig-9d8a4d5 (11/12/2026).
-PAPER_STEP_SECONDS = {"build": 26, "check": 0, "paths-random": 702, "paths-fine": 818, "paths-rational": 736,
-	"paths-proposals": 96, "paths-anchored": 202, "cycles": 102, "cycles-tolerant": 70, "cycles-large": 500,
-	"cycles-large-tolerant": 456, "components": 1852, "components-large": 835, "arithmetic": 94,
-	"cycles-constructions": 257, "summary": 2}
+PAPER_STEP_SECONDS = {"build": 25, "check": 0, "paths-random": 702, "paths-fine": 819, "paths-rational": 734,
+	"paths-proposals": 96, "paths-anchored": 203, "cycles": 102, "cycles-tolerant": 70, "cycles-large": 476,
+	"cycles-large-tolerant": 437, "components": 1844, "components-large": 744, "arithmetic": 82,
+	"cycles-constructions": 185, "summary": 2}
 
 
 def format_minutes(seconds: float) -> str:
@@ -1651,7 +1651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 	if args.plan:
 		print(f"output: {context.out}\nworkers: {context.workers} (cores: {len(context.cores) or 'no pinning'})")
 		print(f"Gurobi: {native_build.gurobi_home() or 'not found'}")
-		print("steps, with their time in the run of the paper (revision 25d0bdf, 8 workers on an Intel Core i9-12900K):")
+		print("steps, with their time in the run of the paper (revision a41ca11, 8 workers on an Intel Core i9-12900K):")
 		total = 0.0
 		for name, _ in steps:
 			seconds = PAPER_STEP_SECONDS.get(name)
