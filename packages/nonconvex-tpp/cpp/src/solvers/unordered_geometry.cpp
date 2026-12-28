@@ -1,6 +1,7 @@
 #include "unordered_geometry.h"
 #include "tpp/geometry/common.h"
 #include "tpp/convex/rational.h"
+#include "tpp/nonconvex/decomposition.h"
 #include <bit>
 #include <stdexcept>
 
@@ -21,6 +22,30 @@ namespace {
 	Vector2 project(Vector2 point, const ContactEdge &edge) {
 		return edge.start + edge.direction * (edge.squared == 0 ? 0
 			: std::clamp((point - edge.start).dot(edge.direction) / edge.squared, 0.0, 1.0));
+	}
+
+	// The first crossing of the segment with the edges, as a rate along it, or
+	// infinity. The scans below look for crossings in binary64 and call this
+	// only when they find one. For parallel or nearly parallel lines the cross
+	// products are rounding noise, and the rates of disjoint segments can fall
+	// in [0, 1]; hence the exact test. Segments that do not cross are at the
+	// distance of an endpoint, which the scans measure. Within the noise the
+	// rate means nothing, and segments that do meet have an endpoint within
+	// rounding of the other one, so those are left to the endpoints too.
+	template<class EdgeAt>
+	[[gnu::noinline]] double confirmed_crossing(const ContactEdge &segment, size_t count, const EdgeAt &edge_at) {
+		double first = std::numeric_limits<double>::infinity();
+		const Vector2 d = segment.direction;
+		for (size_t j = 0; j < count; ++j) {
+			const auto edge = edge_at(j);
+			const Vector2 e = edge.direction, offset = edge.start - segment.start;
+			const double denominator = d.cross(e);
+			if (std::abs(denominator) <= 0x1p-50 * (std::abs(d.x * e.y) + std::abs(d.y * e.x))) continue;
+			const double t = offset.cross(e) / denominator, u = offset.cross(d) / denominator;
+			if (t >= 0 && t < first && u >= 0 && u <= 1 && t <= 1
+				&& tpp::unordered_detail::segments_meet(segment.start, segment.end, edge.start, edge.end)) first = t;
+		}
+		return first;
 	}
 
 	template<class EdgeAt>
@@ -241,6 +266,7 @@ namespace tpp::unordered_detail {
 			if (dx * dx + dy * dy > best_squared) continue;
 			if (inside_edges(a, edge_count, edge_at, tolerance)) return {0, double(i)};
 			double first = std::numeric_limits<double>::infinity();
+			bool crossed = false;
 			for (size_t j = 0; j < edge_count; ++j) {
 				const auto polygon_edge=edge_at(j);
 				const auto c=polygon_edge.start,e=polygon_edge.end,edge=polygon_edge.direction;
@@ -248,7 +274,7 @@ namespace tpp::unordered_detail {
 				if (denominator != 0) {
 					const double t = (c - a).cross(edge) / denominator;
 					const double u = (c - a).cross(direction) / denominator;
-					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) first = std::min(first, t);
+					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) crossed = true;
 				}
 				for (const auto &[p, q] : {std::pair{a, project(a, polygon_edge)}, std::pair{b, project(b, polygon_edge)},
 					std::pair{project(c, segment), c}, std::pair{project(e, segment), e}}) {
@@ -260,6 +286,7 @@ namespace tpp::unordered_detail {
 					}
 				}
 			}
+			if (crossed) first = std::min(first, confirmed_crossing(segment, edge_count, edge_at));
 			if (std::isfinite(first)) return {0, double(i) + first};
 			if (inside_edges(b, edge_count, edge_at, tolerance)) return {0, double(i+1)};
 		}
@@ -580,6 +607,7 @@ namespace tpp::unordered_detail {
 			std::sort(edges.begin(), edges.end());
 			Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
 			double best_squared = std::numeric_limits<double>::infinity(), first = std::numeric_limits<double>::infinity();
+			bool crossed = false;
 			for (const size_t j : edges) {
 				const auto &polygon_edge = polygon.edges[j];
 				const auto c = polygon_edge.start, e = polygon_edge.end, edge = polygon_edge.direction;
@@ -587,7 +615,7 @@ namespace tpp::unordered_detail {
 				if (denominator != 0) {
 					const double t = (c - a).cross(edge) / denominator;
 					const double u = (c - a).cross(direction) / denominator;
-					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) first = std::min(first, t);
+					if (t >= 0 && t <= 1 && u >= 0 && u <= 1) crossed = true;
 				}
 				for (const auto &[p, q] : {std::pair{a, project(a, polygon_edge)}, std::pair{b, project(b, polygon_edge)},
 					std::pair{project(c, segment), c}, std::pair{project(e, segment), e}}) {
@@ -599,6 +627,8 @@ namespace tpp::unordered_detail {
 					}
 				}
 			}
+			if (crossed) first = std::min(first, confirmed_crossing(segment, edges.size(),
+				[&](size_t k) -> const ContactEdge & { return polygon.edges[edges[k]]; }));
 			if (std::isfinite(first)) return {0, first};
 			if (in(b)) return {0, 1};
 			best.squared_distance = best_squared;
@@ -662,4 +692,143 @@ namespace tpp::unordered_detail {
         return best;
     }
 
+
+	bool strictly_inside(Vector2 q, const Polygon &polygon) {
+		bool result = false;
+		for (size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+			const Vector2 a = polygon[j], b = polygon[i];
+			const int side = turn_sign(a, b, q);
+			if (side == 0 && std::min(a.x, b.x) <= q.x && q.x <= std::max(a.x, b.x)
+				&& std::min(a.y, b.y) <= q.y && q.y <= std::max(a.y, b.y)) return false;
+			// The rightward ray from q crosses edge ab (half-open in y) exactly
+			// when q is on the edge's inner side for its direction.
+			if ((a.y > q.y) != (b.y > q.y) && (b.y > a.y ? side > 0 : side < 0)) result = !result;
+		}
+		return result;
+	}
+	bool segments_meet(Vector2 a, Vector2 b, Vector2 c, Vector2 d) {
+		if (std::max(std::min(a.x, b.x), std::min(c.x, d.x)) > std::min(std::max(a.x, b.x), std::max(c.x, d.x))
+			|| std::max(std::min(a.y, b.y), std::min(c.y, d.y)) > std::min(std::max(a.y, b.y), std::max(c.y, d.y)))
+			return false;
+		// With the boxes overlapping, the closed segments meet exactly when
+		// neither line strictly separates the other segment's endpoints. This
+		// covers collinear and degenerate segments (all signs zero).
+		return turn_sign(a, b, c) * turn_sign(a, b, d) <= 0 && turn_sign(c, d, a) * turn_sign(c, d, b) <= 0;
+	}
+	namespace {
+		bool path_meets_ring(const Polygon &path, const Polygon &ring) {
+			for (size_t i = 0; i + 1 < path.size(); ++i)
+				for (size_t j = 0; j < ring.size(); ++j)
+					if (segments_meet(path[i], path[i + 1], ring[j], ring[(j + 1) % ring.size()])) return true;
+			return false;
+		}
+	}
+	bool path_meets_region(const Polygon &path, const Polygon &region) {
+		if (path.empty() || region.empty()) return false;
+		const Polygon walk = path.size() == 1 ? Polygon{path[0], path[0]} : path;
+		if (region.size() <= 2) {
+			const Vector2 c = region.front(), d = region.back();
+			for (size_t i = 0; i + 1 < walk.size(); ++i) if (segments_meet(walk[i], walk[i + 1], c, d)) return true;
+			return false;
+		}
+		// A connected path meets the closed polygon if its first point is in
+		// the interior, or else exactly when it meets the boundary.
+		return strictly_inside(walk.front(), region) || path_meets_ring(walk, region);
+	}
+	bool path_meets_shape(const Polygon &path, const RegionShape &shape) {
+		if (path.empty()) return false;
+		const Polygon walk = path.size() == 1 ? Polygon{path[0], path[0]} : path;
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			if (!path_meets_region(walk, shape.components[i])) continue;
+			// It meets the filled outer polygon. It misses the component only
+			// inside one hole's open interior: starting strictly inside the
+			// hole and never meeting the hole's boundary.
+			bool missed = false;
+			for (const auto &hole : shape.holes[i])
+				if (strictly_inside(walk.front(), hole) && !path_meets_ring(walk, hole)) { missed = true; break; }
+			if (!missed) return true;
+		}
+		return false;
+	}
+	namespace {
+		// Boundary distance from the path to a ring, with contact()'s tolerance
+		// semantics: the first touch when within it, else the closest point.
+		Contact ring_contact(const Polygon &path, const Polygon &ring, double tolerance) {
+			Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
+			for (size_t j = 0; j < ring.size(); ++j) {
+				const auto c = contact(path, Polygon{ring[j], ring[(j + 1) % ring.size()]}, tolerance);
+				if (c.distance <= tolerance) {
+					if (!(best.distance <= tolerance) || c.position < best.position) best = c;
+				} else if (!(best.distance <= tolerance) && c.distance < best.distance) best = c;
+			}
+			return best;
+		}
+		bool component_contains(const RegionShape &shape, size_t i, Vector2 q) {
+			const Polygon point{q, q};
+			if (!(contact(point, shape.components[i], 0).distance <= 0)) return false;
+			for (const auto &hole : shape.holes[i]) if (strictly_inside(q, hole)) return false;
+			return true;
+		}
+	}
+	Contact region_contact(const Polygon &path, const RegionShape &shape, double tolerance) {
+		Contact best{std::numeric_limits<double>::infinity(), 0, std::numeric_limits<double>::infinity()};
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			auto c = contact(path, shape.components[i], tolerance);
+			// A connected path that touches the outer polygon and starts in a
+			// hole either stays in the hole's open interior, at its boundary's
+			// distance from the component, or crosses that boundary, which
+			// belongs to the component. Holes are disjoint: at most one applies.
+			if (c.distance <= tolerance && !path.empty())
+				for (const auto &hole : shape.holes[i])
+					if (inside(path.front(), hole, 0)) { c = ring_contact(path, hole, tolerance); break; }
+			if (c.distance <= tolerance) {
+				if (!(best.distance <= tolerance) || c.position < best.position) best = c;
+			} else if (!(best.distance <= tolerance) && c.distance < best.distance) best = c;
+		}
+		return best;
+	}
+	Vector2 region_best_contact(Vector2 left, Vector2 right, const RegionShape &shape, Vector2 preferred) {
+		auto cost = [&](Vector2 p) { return left.distance_to(p) + right.distance_to(p); };
+		Vector2 best = preferred;
+		double value = std::numeric_limits<double>::infinity();
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			const auto &outer = shape.components[i];
+			const bool here = component_contains(shape, i, preferred);
+			Vector2 q = best_contact(left, right, outer, here ? preferred : outer.front());
+			for (const auto &hole : shape.holes[i]) {
+				if (!strictly_inside(q, hole)) continue;
+				// The cost is convex: from a minimizer inside the hole, every
+				// point of the component is reached through the hole's boundary.
+				Vector2 boundary = hole.front();
+				double boundary_value = cost(boundary);
+				for (size_t j = 0; j < hole.size(); ++j) {
+					const Vector2 a = hole[j], b = hole[(j + 1) % hole.size()];
+					const Vector2 e = best_contact(left, right, Polygon{a, b}, a);
+					if (cost(e) < boundary_value) { boundary = e; boundary_value = cost(e); }
+				}
+				q = boundary;
+				break;
+			}
+			const double v = cost(q);
+			if (v < value || (v == value && here)) { best = q; value = v; }
+		}
+		return best;
+	}
+	Polygon region_hull(const RegionShape &shape) {
+		Polygon points;
+		for (const auto &component : shape.components) points.insert(points.end(), component.begin(), component.end());
+		return convex_hull(std::move(points));
+	}
+	std::vector<Polygon> region_convex_pieces(const RegionShape &shape) {
+		std::vector<Polygon> pieces;
+		for (size_t i = 0; i < shape.components.size(); ++i) {
+			const auto &outer = shape.components[i];
+			if (outer.size() <= 2) { pieces.push_back(outer); continue; }
+			for (auto piece : shape.holes[i].empty() ? decompose_polygon(outer) : decompose_polygon_with_holes(outer, shape.holes[i])) {
+				piece = convex_hull(std::move(piece));
+				if (piece.size() >= 3) pieces.push_back(std::move(piece));
+			}
+		}
+		return pieces;
+	}
 }

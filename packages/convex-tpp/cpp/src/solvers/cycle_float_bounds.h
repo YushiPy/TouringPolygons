@@ -21,6 +21,14 @@ struct CycleBounds {
     double max_gap,cutoff;
     double lower=0,upper=INFINITY;
     std::vector<Vector2> contacts;
+    // With keep_dual, the vectors that proved `lower` (empty while it is zero).
+    bool keep_dual=false;
+    std::vector<Vector2> dual;
+    void raise(const std::vector<Vector2> &u) {
+        const double value=detail::cycle_dual_lower(regions,u,reference);
+        if(keep_dual&&value>lower)dual=u;
+        lower=std::max(lower,value);
+    }
     // Both closures need a cycle of proved contacts, as CertifiedBound does.
     bool closed() const {
         if(!std::isfinite(upper))return false;
@@ -31,7 +39,7 @@ struct CycleBounds {
     // length for U, each dual proposal through D(u) for L.
     bool prove(const std::vector<Vector2> &q,const std::vector<std::vector<Vector2>> &duals) {
         detail::CyclePhaseScope phase(detail::CyclePhase::IntervalProof);
-        for(const auto &u:duals)lower=std::max(lower,detail::cycle_dual_lower(regions,u,reference));
+        for(const auto &u:duals)raise(u);
         std::vector<detail::IntervalPoint> boxes;std::vector<Vector2> points;
         boxes.reserve(q.size());points.reserve(q.size());
         for(size_t i=0;i<q.size();++i) {
@@ -61,7 +69,7 @@ struct CycleBounds {
         }
         if(prove(q,duals)||!block_reachability||duals.size()<2||!std::isfinite(upper))return closed();
         const auto u=detail::cycle_dual_by_reachability(regions,q,link,link,duals.back());
-        lower=std::max(lower,detail::cycle_dual_lower(regions,u,reference));
+        raise(u);
         return closed();
     }
 };

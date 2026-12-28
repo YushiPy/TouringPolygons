@@ -1,6 +1,7 @@
 #include "tests.h"
 #include "tpp/convex/solution.h"
 #include "tpp_convex.h"
+#include "tpp_convex_common.h"
 #include "tpp/convex/detail/convex_contacts.h"
 #include "tpp/convex/detail/intersecting_maps.h"
 #include "tpp/convex/certified.h"
@@ -361,6 +362,34 @@ namespace {
 		}
 	}
 
+	// Small polygons far from the origin: about the origin their signed area is
+	// lost in rounding, and before 2026-12-22 the disjoint solvers could take
+	// both a polygon and its reverse for clockwise, and called themselves until
+	// the stack overflowed.
+	void test_winding_far_from_origin() {
+		std::mt19937_64 random(20261222);
+		std::uniform_real_distribution<double> unit(0, 1);
+		for (int trial = 0; trial < 4000; trial++) {
+			const double offset = std::pow(10.0, double(random() % 10));
+			vector<vector<Vector2>> polygons;
+			for (int i = 0; i < 3; i++) {
+				const double x = offset + 4 * i, y = -offset + 3 * unit(random);
+				polygons.push_back({{x, y}, {x + 1 + unit(random), y + unit(random)}, {x + unit(random), y + 1 + unit(random)}});
+				if (random() % 2) std::reverse(polygons.back().begin(), polygons.back().end());
+			}
+			const auto normalized = tpp::detail::normalized_winding(polygons);
+			if (normalized && tpp::detail::normalized_winding(*normalized))
+				throw std::runtime_error("Winding: a normalized polygon is still clockwise");
+			for (const auto &p : normalized ? *normalized : polygons)
+				if (!((p[1] - p[0]).cross(p[2] - p[0]) > 0)) throw std::runtime_error("Winding: not counterclockwise");
+			const Vector2 start(offset - 1, -offset), target(offset + 13, -offset + 1);
+			const auto proved = tpp::tpp_convex_solve_hybrid(start, target, polygons);
+			if (!(proved.upper_bound - proved.lower_bound <= 1e-14 * offset + 1e-9))
+				throw std::runtime_error("Winding: the certified solver left a gap");
+			tpp::tpp_convex_solve_binary_search_lazy(start, target, polygons);
+		}
+	}
+
 	// Points and segments in the binary64 entries: every entry returns the
 	// length that the certified hybrid proves, and a path that visits the
 	// regions in order. Before 2026-11-20 the disjoint solvers ignored a point
@@ -574,6 +603,7 @@ namespace {
 int main() {
 	test_convex_contacts();
 	test_filtered_exact_maps();
+	test_winding_far_from_origin();
 	test_lower_dimensional_entries();
 	test_review_segment_end();
 	test_segment_cones();

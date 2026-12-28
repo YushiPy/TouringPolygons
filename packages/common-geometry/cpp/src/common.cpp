@@ -30,7 +30,9 @@ namespace tpp {
 
 		double cross = direction1.cross(direction2);
 
-		if (cross == 0) {
+		// Parallel up to rounding: the rates below would be noise, and could
+		// fall in [0, 1] for disjoint collinear segments.
+		if (std::fabs(cross) <= 0x1p-50 * (std::fabs(direction1.x * direction2.y) + std::fabs(direction1.y * direction2.x))) {
 			return Vector2::INF;
 		}
 

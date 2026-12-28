@@ -8,8 +8,9 @@ polygons may be nonconvex, and regions may overlap, touch or contain each other.
 With a point region the tour is solved as the closed endpoint path through
 that point (see [the endpoint algorithm](unordered-tpp.md#escopo));
 `result.cycle_point_anchor` names that region. Otherwise points and segments
-are convex pieces of the cycle oracle. Polygon holes are not represented by this
-API. The returned `path` repeats its first point at the end. With zero or one
+are convex pieces of the cycle oracle. Regions with holes or several
+components use `tpp_nonconvex_tspn_solve_regions` (below). The returned `path`
+repeats its first point at the end. With zero or one
 region the optimum is zero.
 
 This is a topology option inside the existing `unordered.cpp` search, not a
@@ -71,9 +72,206 @@ them with convex hulls relaxes the constraints, so the cycle optimum is a valid
 node lower bound. A relaxed tour that covers all original regions is a feasible
 global incumbent.
 
+A relaxed tour that visits every region while the node's bound stays below
+the cutoff means that this call lowered the incumbent by more than the
+requested gap. The node is solved again to its gap and, if that does not prune
+it, once more with gap zero; its bound is then the length of a tour that
+visits every region, at least the incumbent, so it is pruned. Before
+2026-12-20 the search stopped there with the node open, which kept the
+interval valid but could end a search short of the requested gap. With gaps
+near rounding, even that bound can stay below the cutoff by the oracle's own
+rounding. The node is then settled: its bound enters the global lower bound
+like a pruned node's, the other open nodes are searched, and the final gap
+decides (until 2026-12-22 the search ended there, with other nodes open far
+below the incumbent). If a limit comes first, the node stays open.
+
 As in the endpoint search, crossings of a partial tour and repeated visits to
 one region do not authorize pruning. The existing counterexamples and their
 reasoning still apply.
+
+## Holes and disconnected regions
+
+`tpp_nonconvex_tspn_solve_regions(regions, options)` and, for fixed endpoints,
+`tpp_nonconvex_unordered_solve_regions(start, target, regions, options)` accept
+a region that is the union of components (`TspnRegion`). A component is a point,
+a closed segment or a simple polygon of positive area minus the open interiors
+of its holes; holes are simple polygons of positive area strictly inside it and
+pairwise disjoint (closed sets that do not touch). Components may overlap or
+touch, and a component may lie inside another's hole. Orientation is free.
+Simplicity, containment and disjointness of the rings are assumed, not checked,
+as for the plain polygons; the decomposition below throws when it detects a
+violation. The CLI reads them with `tpp-unordered --regions`: for each region
+its component count, then for each component the outer ring (vertex count and
+coordinates), the hole count and each hole. In Python a general region is
+`{"components": [{"outer": [...], "holes": [[...], ...]}, ...]}`
+(`benchmarks/_internal/regions.py`); the Fekete converter produces it for a WKT
+`POLYGON` with holes or a `MULTIPOLYGON`. A region with one component and no
+holes is the plain polygon of the other overloads, with the identical search.
+
+The B&B needs three things from a region, and nothing else changes:
+
+1. **A relaxation.** The root and every insertion use the convex hull of all
+   components. It contains the region, so every node bound stays a lower bound
+   of the cycle problem with fewer constraints.
+2. **Branching alternatives.** The region's pieces are the pieces of all its
+   components: a point or segment itself, the optimal convex partition of a
+   simple polygon, and for a polygon with holes the decomposition of
+   `decompose_polygon_with_holes`. That one inserts a maximal set of pairwise
+   noncrossing diagonals between vertices, each accepted only if its open
+   segment meets no boundary edge or earlier diagonal and leaves both endpoints
+   into the interior (all tests exact orientation signs). A maximal set of
+   noncrossing diagonals triangulates a polygonal domain with holes; the faces
+   are then checked to be positive triangles whose areas add up to the
+   region's. Adjacent faces are merged while their union stays convex, as
+   Hertel and Mehlhorn (Information and Control 64, 1985, Theorem 6) do for
+   simple polygons. Their lemma is local to a reflex vertex, so at most two
+   diagonals remain at each one, and a component with r reflex vertices and
+   h holes gets at most 2r - h + 1 pieces. Their bound of four times the
+   minimum is proved only for simple polygons and is not claimed here. Every piece vertex is an input vertex, so the pieces are
+   exactly subsets of the region and their union is exactly the region. A visit
+   to the region is a visit to some piece of some component, which is the
+   coverage argument of the plain case. The piece count is bounded by the
+   vertices plus two per hole and one per component, which sizes the packed
+   sequence indices.
+3. **Membership.** A tour visits the region if it visits some component. For a
+   component with holes, a connected tour that meets the filled outer polygon
+   misses the component only if it lies in the open interior of one hole; it
+   then starts there and never meets the hole's boundary. So its distance to
+   the component is the outer polygon's, or the hole boundary's when the tour
+   starts strictly inside that hole (`region_contact`). The search, the
+   original-coordinate check and the restoration detour use this distance with
+   the same feasibility tolerance as plain regions, and the independent
+   validator (`validate_cycle`) applies the same rule with exact rational
+   intersection and containment tests.
+
+Heuristics use the region's largest component as a proxy for candidate
+vertices and its contacts (`region_best_contact`: the best component, and a
+minimizer strictly inside a hole moves to the hole's boundary, where a convex
+cost reaches the component). They only propose tours; `improve()` keeps a tour
+only after the membership test above.
+
+**Removing holes no tour needs** (`prepare_region_shapes`). Let `H` be a hole
+of a component `P` of region `i`, and let some other region `j` have no point
+in the open interior of `H`. A feasible tour visits `j` outside `int(H)`. If it
+meets the filled polygon `P ∪ H` at a point of `int(H)`, it is connected, so it
+leaves `int(H)` through its boundary, which belongs to `P`. Filling `H`
+therefore changes neither the feasible set nor the optimum. For a path, the
+fixed endpoints count as such regions. Fekete et al. apply the same reduction
+with a positive-distance test; ours compares bounding boxes exactly: `H` is
+filled when `j`'s closed box misses `H`'s open box. A region left with one
+component and no holes becomes a plain polygon, so a corpus whose holes all go
+gets exactly the plain search. `region_holes`, `region_holes_filled` and
+`general_regions` report the holes given, the holes filled and the regions
+still general.
+
+Fekete et al.'s solver accepts holes but one polygon per site. Its 558
+instances (`instances_socg.zip`) contain 136 holes in 108 polygons of 52
+instances, no multipolygons, and no hole touching its outer ring or another
+hole; their simplified archive, the one in our comparisons, has none. Every one
+of the 136 holes has another region outside its bounding box, so the reduction
+fills all of them (Fekete et al.'s pre-simplification also removes them).
+`tspn-benchmark --instances-zip …/instances_socg.zip` runs the unsimplified
+archive with holes; its native Fekete adapter passes them as Boost inners.
+
+`tpp-tspn-tests` checks 200 random decompositions with holes (convex pieces of
+input vertices, the region's area, disjoint interiors and coverage on random
+samples) and compares the B&B with exhaustive cyclic orders and pieces on
+regions with holes kept, several components, points and segments as
+components, a component inside a hole, a point anchor, and call caps, under
+every search option of the plain checks. Fixed-endpoint paths from inside a
+hole and the identity of the plain search through the regions API are
+checked too.
+
+## Strict certificate
+
+`options.strict_certificate`, on by default since 2026-12-17
+(`tpp-unordered --tolerant-certificate` turns it off), makes the result a
+certificate of the input as given, with no tolerance. It changes only
+the last steps of `solve_unordered`, after the search; the search, its nodes
+and its oracle calls are those of the plain mode.
+
+- **Lower bounds.** The search runs on normalized coordinates
+  `fl(fl(p - center) / divisor)`, which round every vertex by at most
+  `eta = 2 eps` (plus a subnormal margin) in normalized units, because
+  `|p - center| <= divisor`. Moving every vertex of a simple polygon by at most
+  `eta` moves each point of the region by at most `eta` (Hausdorff), also for a
+  polygon with holes, and the exact affine image of the input has the same
+  optimum divided by `divisor`. An optimal tour of the input therefore gives a
+  tour of the rounded instance at most `2 eta` longer per region and endpoint,
+  so `OPT >= divisor (L' - 2 (k + 2) eta)` for any lower bound `L'` of the
+  rounded instance. Every reported lower bound (result, initial bound,
+  discarded frontier bound, trace and progress) is `L'` shifted by this amount
+  and multiplied back with downward rounding. Lower bounds never depend on the
+  feasibility tolerance: a tolerance only enlarges the regions, which lowers
+  the optimum.
+- **The tour.** Each region must be met by the returned tour exactly:
+  `path_meets_region` and `path_meets_shape` decide it with exact orientation
+  signs (`turn_sign`), closed segments, points and segments as regions, and
+  the hole rule of the previous section. A region met only within
+  `feasibility_tolerance` gets a detour `P, T, P` from the tour's closest point
+  `P`, where the segment `PT` meets the region exactly. `T` is the computed
+  closest point if that suffices; else `P` plus a step perpendicular to the
+  region's edge closest to `P`, on either side, starting at twice the computed
+  distance and doubling (a step across the edge crosses it, and the exact test
+  decides which side worked), as long as they are shorter than the way to the
+  region's nearest vertex; or a point toward that vertex, if closer than the
+  step found; or that vertex, which always belongs to the region. The detour
+  adds twice the distance to `T`, so at most twice the distance to the vertex.
+  Before 2026-12-22 the steps had no such limit: next to a convex vertex they
+  can all miss until they cross a far edge, and a tour within `1e-16` of the
+  region became up to 26% longer. A first version without the perpendicular
+  steps moved along an edge from a point just outside it and fell back to the
+  vertex on 11 of Fekete's 558 instances, raising the length by up to 4.6%.
+  A detour splits a segment at a rounded point, and the halves can miss a
+  region that the whole segment only touched. Until 2026-12-22 the solve then
+  ended with an exception, about twice in a thousand random rotated instances.
+  The detours now repeat until every region is met; after eight rounds, the
+  regions still missed get a detour from a vertex of the tour to one of
+  their own vertices, which splits no segment and therefore loses no region.
+- **The upper bound** is the length of that tour rounded upward: each segment
+  length gets a relative `4 eps` and every addition one step up. A segment
+  shorter than `2^-500` is measured after an exact scaling by a power of two,
+  since its squares would underflow. Coordinates above `2^508` (about 8e152),
+  whose squares could overflow, are refused. A segment between
+  equal points adds nothing, so a zero optimum (two touching regions) stays
+  exactly zero; before 2026-12-20 it became `6e-323` and an instance with
+  `absolute_gap = 0` ended uncertified. When the lower bound is zero and the tour is
+  positive (points that differ in the last bits), each point of the tour and
+  each region vertex nearest to its first point is tested exactly against
+  every region; one inside all of them becomes a one-point tour of length
+  zero (instance `8i1000a` of Birgin and Ertel, 2026-12-20). Since 2026-12-22 a point
+  inside the common intersection, proposed by clipping the convex pieces
+  against each other, is tested in the same way when the tour is that short:
+  regions that share an area always have such a point. Regions that share only
+  a point without binary64 coordinates end uncertified with `absolute_gap = 0`.
+
+**Units of the tolerance.** `feasibility_tolerance` (default `1e-8`) is in the
+input's units, and `absolute_gap` too. The bounds are valid at any scale, but
+the search takes a region closer than the tolerance as visited, and the strict
+detours then pay that distance: an instance whose size is not far above `1e-8`
+may end with `numerical_limit` before a small relative gap. Pass a smaller
+`--feasibility-tolerance` for such units. In the other direction, the tolerance
+is never below `64 eps` times the largest coordinate or extent, the
+rounding of the coordinates themselves (more than `1e-8` from about `1e6`).
+
+The status `exact` is decided again with these bounds. The plain mode keeps
+the tolerance semantics of Fekete et al.'s solver, whose tours may miss a
+region by its feasibility tolerance; its bounds are rounded to nearest after
+normalization. `tpp-tspn-tests` checks the exact predicates, 40 random
+instances in both modes (far from the origin, so that normalization rounds),
+and a loose tolerance that the strict tour must still beat exactly.
+
+On Fekete's 558 instances (configuration C: gap 0.1%, one thread, 60 s, Mac
+M4 Pro, both modes back to back per instance), the plain tours of 421
+instances miss some region by up to 2.9e-11; every strict tour meets every
+region exactly by the independent validator (`validate_cycle`). The strict
+mode closed the same 557 instances, with the same oracle calls on all of them,
+upper bounds higher by at most a relative 1.3e-14 and lower bounds lower by at
+most 2.5e-14. It costs a median of 0.065 ms per instance (90th percentile
+1.9 ms), within the timing noise of the machine.
+
+An independent program can check the resulting interval from a proof file; see
+[`tspn-proof-verifier.md`](tspn-proof-verifier.md).
 
 ## Cooperative search portfolio
 
@@ -734,6 +932,12 @@ Open, in order of expected value:
 8. **Measurements.** Repeat on an idle machine (dantzig, one process,
    repetitions) and run the full 558-case path corpus once with this binary
    (the identity checks covered 40 cases).
+
+**2026-12-22.** Vector multipliers on entry/exit points cannot beat the TSP
+on hull distances (proof), and a generalized-TSP LP over boundary cells gives a
+certified global bound of 93.69% of the best tour on 99d493 (B&B: 85.37%), but
+is weaker than the B&B on the other five open instances; see
+[`tspn-cell-bound.md`](tspn-cell-bound.md).
 
 ## Use and validation
 

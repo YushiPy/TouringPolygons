@@ -83,6 +83,9 @@ struct ConvexCycleFloatOptions {
     // size and endpoint check guards against reuse for another region); each
     // region is then normalized and copied once, not hashed and copied per call.
     const std::vector<std::uint64_t> *region_ids = nullptr;
+    // Return the vectors of the best proved lower bound (tpp-tspn-proof). They
+    // change nothing else.
+    bool retain_dual = false;
 };
 
 struct ConvexCycleFloatResult {
@@ -98,6 +101,9 @@ struct ConvexCycleFloatResult {
     bool interrupted = false;
     // Feature tuple of the construction candidate that closed (a proposal).
     std::vector<int> active_features;
+    // With retain_dual: one vector per link (link i leaves region i) whose
+    // dual value is lower_bound; empty when the bound is the trivial zero.
+    std::vector<Vector2> dual;
     std::size_t candidates = 0, newton_iterations = 0, barrier_levels = 0;
     double total_seconds = 0;
 };

@@ -20,7 +20,11 @@ cada região, sem ordem prescrita. Uma região pode ser um ponto (um vértice),
 um segmento fechado e finito (dois vértices) ou um polígono simples de área positiva.
 São permitidos polígonos não convexos,
 interseções, contatos de borda, extremos no interior dos polígonos e `start == target`.
-Polígonos com buracos não são representáveis nesta API. As fronteiras não são obstáculos.
+Polígonos com buracos e regiões desconexas entram por
+`tpp_nonconvex_unordered_solve_regions` (e `--regions` na CLI); o contrato está em
+[buracos e regiões desconexas](tspn.md#holes-and-disconnected-regions) e vale
+igualmente para caminhos, com `start` e `target` contando como regiões-ponto na
+remoção de buracos. As fronteiras não são obstáculos.
 O pior caso continua exponencial.
 
 Pontos e segmentos são regiões convexas de dimensão zero e um, sem espessamento
@@ -65,9 +69,11 @@ diretamente sobre o caminho, com arredondamento para fora. As estatísticas
 identificam essa escolha como `lower_dimensional_region`.
 
 As peças da decomposição de um polígono não convexo permanecem **alternativas de
-uma única região**: basta visitar uma peça. Esse contrato cobre os polígonos
-simples do corpus de Paula. A entrada atual não representa uma união arbitrária
-de componentes desconectados nem polígonos com buracos.
+uma única região**: basta visitar uma peça. O mesmo vale para uma região com
+vários componentes ou com buracos: suas peças são as de todos os componentes
+(a partição de cada polígono com buracos tem só vértices da entrada e cobre-o
+exatamente), e o fecho convexo da união é a relaxação da raiz; ver
+[buracos e regiões desconexas](tspn.md#holes-and-disconnected-regions).
 
 Num polígono simples, toda peça é convexa em aritmética exata (2026-10-27). O
 particionador segue o CGAL, cujas diagonais por vértices colineares deixavam
@@ -430,9 +436,32 @@ com qualquer número de threads, sem a fase de melhor limite (uma ILS pedida
 ainda roda antes). O incumbente salvo também vale como tour inicial. A
 retomada restaura o piso e recusa um gap absoluto ou relativo menor que o
 gravado: as subárvores podadas com o gap antigo não podem ser reabertas. Um
-arquivo de outra instância, de outra largura de índices ou do formato 1 é
+arquivo de outra instância, de outra largura de índices ou dos formatos 1 e 2 é
 recusado. Com `--subtree-threads 1`, o checkpoint também passa por esse
 caminho, com uma thread.
+
+O formato 3 (2026-12-22) corrige dois defeitos do formato 2:
+
+- *Falha de uma thread.* Uma thread que lançava uma exceção (por exemplo, falta
+  de memória ao copiar a pilha para o próprio checkpoint) saía com a pilha
+  vazia, e uma gravação feita antes do fim da execução perdia os seus nós. Agora
+  a falha é marcada sob a trava, a gravação testa a marca depois da última
+  espera e segura a trava até trocar o arquivo, e nenhuma gravação ocorre depois
+  dela: fica o último arquivo bom. A troca é um `rename` de um temporário já
+  levado ao disco (`fsync`).
+- *Numeração das peças.* Uma sequência guarda índices de peças convexas. A
+  impressão digital inclui agora a tolerância de viabilidade, a opção de
+  preencher buracos e as regiões depois de preenchidas e com os vértices
+  próximos fundidos. O arquivo traz também o hash das peças de cada região já
+  decomposta, e a retomada decompõe as regiões citadas pelos nós abertos e
+  confere. Qualquer diferença é recusada, assim como um arquivo danificado (há
+  uma soma de verificação no fim).
+
+Um arquivo do formato 2 não registra nada disso e não dá para distinguir um bom
+de um ruim, por isso é recusado: recomece ou termine com o binário que o
+gravou. O tour salvo também passou a ser lido depois das cópias das pilhas; lido
+antes, podia ser pior que o incumbente que podou as subárvores, e a retomada
+(correta) não fechava o gap.
 
 O formato 1 não guardava o piso, e a retomada o recomeçava do UB. O efeito
 numa execução retomada antes do formato 2 é limitado. Toda poda exige
@@ -454,7 +483,9 @@ raiz é a única semente, e as outras threads vivem de doações) com 2 e 4
 threads, na política padrão e com `lazy`, e confere o ótimo da busca sem
 orçamento. Cada uma é também cortada em 1/3 das chamadas da referência com um
 checkpoint e retomada com 3 threads: precisa fechar no mesmo ótimo e remover o
-arquivo. Sob ThreadSanitizer, o solver com 4 threads e checkpoints a cada 2 s
+arquivo. O mesmo binário injeta falhas em cada ponto em que uma thread tem nós
+fora do estado compartilhado, e no meio da gravação, e confere que o arquivo não
+muda e que a retomada fecha no ótimo; confere também as recusas acima. Sob ThreadSanitizer, o solver com 4 threads e checkpoints a cada 2 s
 em 50gil262 não tem relatos; os do binário de testes vêm todos do runtime do
 OpenMP, que não é instrumentado.
 

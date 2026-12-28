@@ -8,8 +8,10 @@ Pastas com dados:
 
 | Pasta | Conteúdo |
 |---|---|
+| [paper1-dantzig-a41ca11-2026-12-27](paper1-dantzig-a41ca11-2026-12-27/summary.json) | A rodada do artigo 1 com a ordem das fronteiras de `bends_first` nas instâncias sem polígono elegível: a Seção 4 e o apêndice da versão estendida sobre as implementações do TPP. Substitui a de 25d0bdf como fonte do artigo. Resumo [abaixo](#paper1-dantzig-a41ca11-2026-12-27). |
 | [paper1-dantzig-e4cdd65-2026-12-27](paper1-dantzig-e4cdd65-2026-12-27/summary.json) | Teste da ordem das fronteiras nos 30 anéis do artigo 1 sem polígono elegível (etapa `cycles-order-rings`, branch `ordem-fronteiras`, experimental): o método da rodada do artigo, só a ordem, a ordem com a reconstrução geométrica da rota exata e as quatro mudanças, contra o Gurobi. Por anel e regra em [`cycles-order-rings-per-instance.csv`](paper1-dantzig-e4cdd65-2026-12-27/cycles-order-rings-per-instance.csv); resumo [abaixo](#paper1-dantzig-e4cdd65-2026-12-27). |
-| [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única do artigo 1 submetido (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
+| [paper1-dantzig-25d0bdf-2026-12-26](paper1-dantzig-25d0bdf-2026-12-26/summary.json) | A rodada do artigo 1 com os anéis novos de polígonos com interseções (30 com e 30 sem polígono elegível) e as chamadas curtas do Gurobi repetidas: a Seção 4 (`--profile ctpp`) e o apêndice da versão estendida sobre as implementações do TPP. Substituiu a de 9d8a4d5 como fonte do artigo. Resumo [abaixo](#paper1-dantzig-25d0bdf-2026-12-26). |
+| [paper1-dantzig-9d8a4d5-2026-12-11](paper1-dantzig-9d8a4d5-2026-12-11/summary.json) | A rodada única da versão anterior do artigo 1 (`--profile ctpp`): todas as etapas que o artigo e o suplemento relatam, numa só revisão, na dantzig, e conferência independente na armijo. Resumo [abaixo](#paper1-dantzig-9d8a4d5-2026-12-11). |
 | [paper1-dantzig-96fe844-2026-12-10](paper1-dantzig-96fe844-2026-12-10/summary.json) | As duas notas de revisão de 09/12 no artigo 1 (`--profile notes-0912`): as construções do TPP (a nossa, a de Dror et al., a de Tan e Jiang e a regra "nossa nos disjuntos, Tan e Jiang nos demais") no fluxo certificado, em caminhos com s ≠ t e s = t, e no método do CTPP; e por que o Gurobi erra no primeiro conjunto e não nos anéis (escala, degenerescência, vértices por polígono e ordem cíclica). Resumo [abaixo](#paper1-dantzig-96fe844-2026-12-10). |
 | [paper1-dantzig-014a01b-2026-12-08](paper1-dantzig-014a01b-2026-12-08/summary.json) | As notas de revisão de 08/12 na Seção 4 do artigo 1 (`--profile section4-notes`): os 1638 ciclos e os 120 anéis de novo, agora com o teste exato dos pontos de visita do Gurobi e com os comprimentos do modo tolerante; as 10 instâncias sem forma fechada que pararam em 60 s em 9979613, sem limite efetivo; e a grade `bound-grid` da Seção 4.4 (Algoritmo 3.1 com tolerância, com e sem cortes e forma fechada). Completa 9979613. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-014a01b-2026-12-08). |
 | [paper1-dantzig-9979613-2026-12-07](paper1-dantzig-9979613-2026-12-07/summary.json) | A Seção 4 inteira do artigo 1 numa revisão só (`--profile section4-all`), depois de tirar da busca racional os passos em forma fechada na ponta direita (cb96fc9): componentes da busca, os anéis com m = 4096 com e sem cortes, binary64 contra racionais, os 1638 ciclos e os 120 anéis contra o Gurobi nos modos exato e tolerante, a grade de escala e os 18 anéis maiores. Substitui c3d25ba, a4104b7 e 0581235 como fonte da Seção 4. Tabelas por instância nos CSVs da pasta; resumo [abaixo](#paper1-dantzig-9979613-2026-12-07). |
@@ -47,6 +49,40 @@ status de exatidão e limitações. Um gap numérico fechado nos B&B não é ót
 algébrico; os bounds SOCP de Fekete são numéricos. Os READMEs originais
 (protocolos completos, listas de índices, hashes de binários, validações) estão
 no histórico do Git: `git show 85e1ed4:benchmarks/results-saved/<pasta>/README.md`.
+
+## paper1-dantzig-a41ca11-2026-12-27
+
+**Pergunta.** Os números do artigo 1 (CTPP) depois de adotar a ordem das
+fronteiras (`bends_first`) nas instâncias sem polígono elegível.
+
+**Formulação.** A de [`paper1-dantzig-25d0bdf-2026-12-26`](#paper1-dantzig-25d0bdf-2026-12-26),
+com as mesmas instâncias, máquina e versões: `python3 benchmarks/tpp.py
+paper1-experiments --workers 8` com `--only` para as etapas do perfil `ctpp` e
+para paths-fine, paths-rational, paths-proposals, paths-anchored e
+cycles-constructions, numa só rodada, na dantzig, commit a41ca11 (tag
+`ctpp-paper-3`), em 27/12. O código é o de 25d0bdf mais a ordem das fronteiras.
+
+**Resultados.**
+- Nenhuma falha nem limite de tempo; 1638/1638 e 120/120 ótimos certificados.
+- Fora dos tempos, tudo é idêntico à rodada 25d0bdf, menos nos 30 anéis sem
+  polígono elegível, em que os comprimentos ótimos são os mesmos e o número de
+  TPPs cai.
+- Razão Gurobi/nosso, média geométrica, modo exato: 7,40 no primeiro conjunto e
+  5,76 nos anéis (4,69 antes): 9,58 nos 60 disjuntos, 3,03 nos 30 com interseções
+  e polígono elegível e 3,95 nos 30 sem (1,79 antes). Modo tolerante: 38,1 e 17,9.
+- O nosso é mais rápido em 1620 das 1638 e em todas as 120 (114 antes).
+- Sem os cortes, o tempo cresce 4,84 vezes (m = 64 e 512) e 74,2 vezes (m = 4096).
+- As três implementações do TPP dão os mesmos comprimentos nas 1728 instâncias;
+  nos anéis com interseções, as de Dror et al. e de Tan e Jiang levam 3,06 e
+  1,39 vezes o tempo da nossa.
+
+**Exatidão.** Os ótimos do nosso método passam no certificado em aritmética
+racional. O Gurobi é numérico: objetivo abaixo do ótimo em 49,1% das chamadas do
+primeiro conjunto.
+
+**Limitações.** Uma máquina e uma rodada. Nos 30 anéis sem polígono elegível, a
+implementação para no primeiro tour que passa no certificado; eles não medem o
+custo de buscar todas as fronteiras. A etapa paths-random não foi repetida.
 
 ## paper1-dantzig-e4cdd65-2026-12-27
 
@@ -86,6 +122,144 @@ padrão dessa revisão era a ordem da entrada (`boundary_order = 0`).
 (`bends_first`). As outras mudanças e as etapas `cycles-order` e
 `cycles-order-rings` existem só na revisão e4cdd65. A regra `eligible-lazy` de
 lá é a `eligible` de agora, e a `eligible` de lá é a `eligible-inorder`.
+
+## paper1-dantzig-25d0bdf-2026-12-26
+
+**Pergunta.** Os números do artigo 1 (CTPP) com anéis de polígonos com
+interseções em que metade não tem polígono elegível, e com o Gurobi medido pela
+mesma regra do nosso método nas chamadas curtas.
+
+**Formulação.** CTPP com polígonos convexos, ordem fixa e norma euclidiana.
+`python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8` na
+dantzig, commit 25d0bdf (tag `ctpp-paper-2`, branch a partir de 8815ab2, com o
+método da rodada 9d8a4d5), em 26/12, GCC 14.2 em C++26, Gurobi 13.0.3 (uma
+thread, tolerâncias padrão), oito processos fixados nos núcleos de desempenho;
+depois, com `--only`, paths-fine, paths-rational, paths-proposals,
+paths-anchored e cycles-constructions. Modo exato com tolerância 0 e modo
+tolerante com 1e-6 do comprimento do tour pelas médias dos vértices. Três
+repetições (uma em cycles-constructions). Limite de 12 h por chamada em
+components-large.
+
+**Resultados.**
+- Nenhuma falha nem limite de tempo; 1638/1638 e 120/120 ótimos certificados.
+- No primeiro conjunto e nos anéis disjuntos, tudo é idêntico à rodada 9d8a4d5
+  fora dos tempos.
+- Razão Gurobi/nosso, média geométrica, modo exato: 7,43 no primeiro conjunto
+  (8,24 antes, com o Gurobi chamado uma só vez) e 4,69 nos anéis: 9,49 nos 60
+  disjuntos, 3,02 nos 30 com interseções e polígono elegível e 1,79 nos 30 sem.
+  Modo tolerante: 38,3 e 13,4.
+- O nosso é mais rápido em 1620 das 1638 e em 114 das 120; as outras 6 são anéis
+  sem polígono elegível.
+- Sem os cortes, o tempo cresce 3,84 vezes (m = 64 e 512) e 69,5 vezes (m = 4096).
+- As três implementações do TPP dão os mesmos comprimentos nas 1728 instâncias;
+  nos anéis com interseções, as de Dror et al. e de Tan e Jiang levam 3,66 e
+  1,51 vezes o tempo da nossa.
+
+**Exatidão.** Os ótimos do nosso método passam no certificado em aritmética
+racional. O Gurobi é numérico: objetivo abaixo do ótimo em 49,1% das chamadas do
+primeiro conjunto.
+
+**Limitações.** Uma máquina e uma rodada. Nos 30 anéis sem polígono elegível, a
+implementação busca no máximo uma fronteira, porque para no primeiro tour que
+passa no certificado; eles não medem o custo de buscar todas. A etapa
+paths-random não foi repetida.
+## paper2-dantzig-101a855-2026-12-24
+
+**Pergunta.** Todos os experimentos do artigo 2 (B&B para o TSPN com vizinhanças poligonais) numa só revisão e numa só máquina.
+
+**Formulação.** `python3 benchmarks/tpp.py paper2-experiments --profile tspn` na dantzig (12th Gen Intel(R) Core(TM) i9-12900K), commit 101a855 (tag `tspn-paper`), 8 processos fixados nos núcleos de desempenho; c++ (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0, GMP 6.3.0, Gurobi 13.0.3 (réplica), Fekete et al. `5cd8450` com Gurobi 12.0.0. TSPN de ciclo fechado, ordem livre, sem ponto fixo. O nosso: certificado estrito, `U <= (1 + eps) L` com limites provados, eps = 1e-3 (o 0,1% de Fekete et al.) e 1e-6 na coleção de Birgin e Ertel e em São Paulo; todo tour validado de forma independente (tolerância 1e-07).
+
+**Resultados.**
+- Corpus de Fekete et al. (558): o nosso (C, 1 thread) certifica 558 (long: 1, r300: 557); tours válidos 1676 de 1676.
+- Fekete A: resolve em todas as repetições 545 em 300 s e 550 contando 900 s; tours válidos 453 de 1687; razão de tempo sobre o nosso 16× (média geométrica, 545 instâncias).
+- Fekete B: resolve em todas as repetições 530 em 300 s e 545 contando 900 s; tours válidos 457 de 1702; razão de tempo sobre o nosso 46× (média geométrica, 530 instâncias).
+- Instâncias com buracos: ours-filled certifica 52 de 52; ours-kept certifica 52 de 52; B certifica 44 de 52.
+- Birgin e Ertel (235): o nosso certifica 209 em até 60 s e 214 em até 300 s (todas as repetições); Fekete B roda 129 (só polígonos) e fecha 113.
+- As mesmas 129 com eps = 1e-3 nos dois métodos (o nosso rodado de novo em 24/12, mesmo binário e protocolo, 3 repetições): o nosso certifica 119 em 60 s e 120 em 300 s, Fekete B 108 e 113; razão de tempo 24,3× (média geométrica, 113 instâncias). Seis das nossas têm ótimo zero, caso em que o código dele termina com exceção. Esta é a comparação do artigo.
+- Abertas, ILS + B&B de até 24 h: 15 de 21 certificadas; gap mediano 9.9999762304126e-07.
+- São Paulo: LB 199362.52943943426, UB 199362.728796257, optimal, 1046.697886923 s.
+- Suavizadas: C certifica 30 de 30; B certifica 4 de 30; A certifica 8 de 30.
+- Mapa-múndi (1:50m): 26 de 28 certificadas; abertas: world-50m (11.83%), world-50m-afro-eurasia (4.35%).
+- Escala: maior i com as 5 ordens certificadas: 200E1k.0 50, 200i2000-606 70, 201pr1002 50.
+- Ablação (tempo × C, média geométrica nas que fecham): C 1.00; no-cycle-float 20.14; no-binary-insertion 7.29; no-polish 3.03; no-cache 1.24; no-root 1.20.
+- Oráculo contra o SOCP do Gurobi: 16000 chamadas, razão Gurobi/nosso 79.9 (média geométrica); Gurobi abaixo do nosso limite provado em 7594.
+
+**Exatidão.** Os nossos limites são provados (certificado estrito); os do Fekete são numéricos (SOCP do Gurobi), e os tours dele são validados à parte. "Certificado" é `U <= (1 + eps) L`, não ótimo algébrico quando eps > 0.
+
+**Conferência (24/12).** Refeita a partir dos registros brutos: nenhuma execução nossa falhou, todos os nossos tours são válidos
+e nenhum limite contradiz outro, nem os das provas independentes do Mac (790 instâncias). O código de Fekete et al. termina com
+exceção em 6 das 129 (ótimo zero, regiões com ponto comum) e foi morto pelo prazo em 3 suavizadas com m = 65536, que
+rodaram de novo com 900 s e também não fecharam.
+
+**Limitações.** Uma rodada; o Fekete B lê só polígonos na coleção de Birgin e Ertel; as instâncias de Birgin e Ertel e de São Paulo são locais (aqui só agregados). Dados brutos: local, em `benchmarks/workspace/experiments/paper2/dantzig-101a855`.
+
+## tspn-cell-exact-2026-12-23
+
+**Pergunta.** O PL de células vira um método exato em 99d493? **Formulação.**
+A de [`tspn-cell-bound-2026-12-22`](#tspn-cell-bound-2026-12-22); limites
+certificados conferidos pelo verificador independente
+`cell_bound_check.py` (coordenadas do arquivo como racionais); medições com
+Gurobi só como exploração, sem certificado. Mac M4 Pro, até 3 núcleos,
+máquina compartilhada ([nota](../../docs/algorithms/tspn-cell-bound.md), Seção 6).
+
+**Resultado.**
+- **Verificador:** aceita 93,70% do melhor tour em 99d493 (gap certificado
+  6,30%; 3.221 células, 12.914 pares avaliados exatamente) e, refinando até
+  4.639 células, **93,84% (gap 6,16%)**; as últimas dez rodadas somaram 0,08
+  ponto.
+- **Eliminação por custo reduzido a 6,3%:** sobrevivem todas as células, 77%
+  dos pares de células e 3.713 de 4.851 pares de regiões.
+- **Inteiro nas mesmas células (Gurobi):** +1,1 a +1,4 ponto sobre o PL;
+  refinar as células do ótimo inteiro e repetir chega a 92,85% em 52 min,
+  abaixo do PL refinado (93,70% em 4 min).
+- **Ramificação na raiz:** espacial +0,00 a +0,05 ponto e por adjacência
+  +0,004 a +0,20 ponto por ramificação; nada perto dos 6,3 pontos.
+- **GCS nas células** (modelo exato): +6,4 pontos sobre o PL com uma célula
+  por aresta, +1,6 com 893 células.
+- **Teto dos híbridos:** mesmo na ordem do melhor tour, as 3.221 células dão
+  97,68%, então o PL não poda ordens parciais do B&B.
+- **80rd400:** 70–85% conforme a variante, contra 95,41% do B&B.
+
+**Leitura.** Tudo para na visita repartida: cortes, ramificação e o modelo
+exato ganham décimos de ponto, e o refinamento satura perto de 93,8%. O
+próximo passo seria uma formulação de 2-caminhos.
+
+**Limitações.** Medições de uma execução, com a máquina carregada por outros
+processos; números do Gurobi não certificados.
+
+## tspn-cell-bound-2026-12-22
+
+**Pergunta.** Há limite inferior global bem mais forte que o do nosso B&B nas
+seis instâncias da Paula ainda abertas? **Formulação.** TSPN de ciclo livre,
+regiões como nos arquivos. Três relaxações
+([nota](../../docs/algorithms/tspn-cell-bound.md)): multiplicadores vetoriais
+nos pontos de entrada e saída, a relaxação GCS (Marcucci) nos fechos e um PL de
+TSP generalizado sobre células da fronteira, refinadas onde o PL visita.
+Protótipo em Python/HiGHS, uma thread, Mac M4 Pro; percentuais do melhor tour
+de `paula-long-693aa22`.
+
+**Resultado.**
+- **Multiplicadores vetoriais:** provado que não passam do TSP nas distâncias
+  entre fechos (`c_ij + c_ji <= 2 d_ij` para todo multiplicador), logo do
+  Held–Karp de 81% em 99d493.
+- **GCS nos fechos:** 90,2% em 99d493 e 79,1% em 80rd400.
+- **PL de células, certificado** (duais arredondados, avaliação exata onde
+  importa): 99d493 **93,69%** em 254 s com
+  3.157 células; o gap certificado cai de 14,63% para **6,31%**.
+- **PL de células nas outras abertas** (valor do PL, não certificado): 80rd400
+  84,7%, 89pcb442 82,5%, 100pr1002 78,7%, 100rat783 71,8%, 100pcb1173 64,8%,
+  todos abaixo do nosso B&B (91,6–95,4%).
+- **Validação:** em 9 instâncias com ótimo certificado o limite certificado
+  ficou entre 46,6% e 98,9% do ótimo, nunca acima.
+
+**Leitura.** O PL de células vale onde as regiões são pequenas perto do
+espaçamento (99d493); nas regiões grandes e sobrepostas o PL paga meio passeio
+que visita cada região duas vezes, e refinar não ajuda. Nenhuma instância fecha;
+o próximo passo é usá-lo como limite de nó com ramificação em adjacências.
+
+**Limitações.** Uma execução por instância; só 99d493 tem limite certificado;
+GCS e multiplicadores medidos só em 99d493 e 80rd400. O certificado usa uma
+margem a priori para o binary64 das distâncias (argumento na nota).
 
 ## paper1-dantzig-9d8a4d5-2026-12-11
 

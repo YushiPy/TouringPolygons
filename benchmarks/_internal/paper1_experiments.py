@@ -197,12 +197,13 @@ class Context:
 		return self._cases
 
 
-# Seconds of each step in the run of the submitted paper (dantzig-9d8a4d5,
-# 11/12/2026, 8 workers); --plan prints them as the expected time.
-PAPER_STEP_SECONDS = {"build": 3, "check": 0, "paths-random": 702, "paths-fine": 818, "paths-rational": 735,
-	"paths-proposals": 98, "paths-anchored": 205, "cycles": 69, "cycles-tolerant": 38, "cycles-large": 372,
-	"cycles-large-tolerant": 336, "components": 1861, "components-large": 754, "arithmetic": 80,
-	"cycles-constructions": 180, "summary": 0}
+# Seconds of each step in the run of the paper (dantzig-a41ca11, 27/12/2026,
+# 8 workers); --plan prints them as the expected time. The step paths-random is
+# not in that run, and its time is the one of dantzig-9d8a4d5 (11/12/2026).
+PAPER_STEP_SECONDS = {"build": 25, "check": 0, "paths-random": 702, "paths-fine": 819, "paths-rational": 734,
+	"paths-proposals": 96, "paths-anchored": 203, "cycles": 102, "cycles-tolerant": 70, "cycles-large": 476,
+	"cycles-large-tolerant": 437, "components": 1844, "components-large": 744, "arithmetic": 82,
+	"cycles-constructions": 185, "summary": 2}
 
 
 def format_minutes(seconds: float) -> str:
@@ -1184,6 +1185,18 @@ def saved_paths_scaling(table: list[dict], directory: Path) -> None:
 	write_csv(directory / "paths-scaling-per-instance.csv", fields, rows)
 
 
+def summarize_replay(rows: list[dict]) -> dict:
+	"""Captured oracle calls replayed against Gurobi's SOCP (replay-cycle, replay-path;
+	paper2-experiments step oracle-gurobi): medians, the ratio and how ours closed."""
+	return {"calls": len(rows), "ours_median_s": median(r["ours"]["seconds"] for r in rows),
+		"gurobi_median_s": median(r["gurobi"]["total"] for r in rows),
+		"gurobi_build_median_s": gurobi_part(rows, "build"), "gurobi_optimize_median_s": gurobi_part(rows, "optimize"),
+		"gurobi_over_ours": geometric_mean(r["gurobi"]["total"] / r["ours"]["seconds"] for r in rows if r["ours"]["seconds"]),
+		"closed_by": count_by(r["ours"].get("closed_by") or ("interval" if r["ours"].get("interval_closed")
+			else "polish" if r["ours"].get("polish_closed") else "exact") for r in rows),
+		"gurobi_below_lower": below_lower(rows, "ours")}
+
+
 def summarize(context: Context) -> dict:
 	out = context.out
 	summary: dict = {"output": str(out), "machine": workspace.machine_state(), "git": workspace.git_state(),
@@ -1216,13 +1229,7 @@ def summarize(context: Context) -> dict:
 	for step, key in (("replay-path", "replay_path"), ("replay-cycle", "replay_cycle")):
 		rows = jsonl(sorted((out / step).glob("*.jsonl")))
 		if rows:
-			summary[key] = {"calls": len(rows), "ours_median_s": median(r["ours"]["seconds"] for r in rows),
-				"gurobi_median_s": median(r["gurobi"]["total"] for r in rows),
-				"gurobi_build_median_s": gurobi_part(rows, "build"), "gurobi_optimize_median_s": gurobi_part(rows, "optimize"),
-				"gurobi_over_ours": geometric_mean(r["gurobi"]["total"] / r["ours"]["seconds"] for r in rows if r["ours"]["seconds"]),
-				"closed_by": count_by(r["ours"].get("closed_by") or ("interval" if r["ours"].get("interval_closed")
-					else "polish" if r["ours"].get("polish_closed") else "exact") for r in rows),
-				"gurobi_below_lower": below_lower(rows, "ours")}
+			summary[key] = summarize_replay(rows)
 	rows = [row for row in (read_result(path) for path in (out / "bnb-cycle" / "results").glob("*.json")) if row]
 	if rows:
 		total = sum(r.get("convex_calls", r.get("calls", 0)) for r in rows)
@@ -1644,7 +1651,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 	if args.plan:
 		print(f"output: {context.out}\nworkers: {context.workers} (cores: {len(context.cores) or 'no pinning'})")
 		print(f"Gurobi: {native_build.gurobi_home() or 'not found'}")
-		print("steps, with their time in the run of the paper (revision 9d8a4d5, 8 workers on an Intel Core i9-12900K):")
+		print("steps, with their time in the run of the paper (revision a41ca11, 8 workers on an Intel Core i9-12900K):")
 		total = 0.0
 		for name, _ in steps:
 			seconds = PAPER_STEP_SECONDS.get(name)

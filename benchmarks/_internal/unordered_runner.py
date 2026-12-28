@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 from process_guard import MemoryGuard
+from regions import any_general, components
 
 # The solver reads max_calls as an unsigned 64-bit number; -1 ("no limit") is sent as its largest value.
 UNLIMITED_CALLS = 2**64 - 1
@@ -76,11 +77,25 @@ def encode_instance(
 	seconds_text = "1e308" if math.isinf(max_seconds) else str(max_seconds)
 	calls = UNLIMITED_CALLS if max_calls < 0 else max_calls
 	lines = [' '.join(list(map(str, (*start, *target, len(polygons), calls))) + [seconds_text])]
-	lines.extend(f'{len(polygon)} ' + ' '.join(str(coordinate) for vertex in polygon for coordinate in vertex)
-		for polygon in polygons)
+	def ring(points) -> str:
+		return f'{len(points)} ' + ' '.join(str(coordinate) for vertex in points for coordinate in vertex)
+	if any_general(polygons):
+		# The --regions format (see region_arguments): components, each with its holes.
+		for region in polygons:
+			parts = components(region)
+			lines.append(f'{len(parts)} ' + ' '.join(f'{ring(outer)} {len(holes)}' + ''.join(f' {ring(hole)}' for hole in holes)
+				for outer, holes in parts))
+	else:
+		lines.extend(ring(polygon) for polygon in polygons)
 	if initial_path is not None:
 		lines.append(f'{len(initial_path)} ' + ' '.join(str(coordinate) for point in initial_path for coordinate in point))
 	return '\n'.join(lines) + '\n'
+
+
+def region_arguments(polygons: Sequence[Polygon]) -> list[str]:
+	"""The tpp-unordered flag that encode_instance's text needs: --regions when some
+	region has holes or several components (benchmarks/_internal/regions.py)."""
+	return ['--regions'] if any_general(polygons) else []
 
 
 class _StreamedProcess:
@@ -155,7 +170,8 @@ def run_unordered_solver(
 	returns its incumbent and bounds) when its resident memory passes the limit; ``on_memory_limit``
 	is told how much it used. A solver killed by a signal raises ``SolverKilled``."""
 	streaming = progress is not None and bool(progress_interval) and progress_interval > 0
-	command = [str(solver.resolve()), *arguments, *(['--initial-path'] if initial_path is not None else [])]
+	command = [str(solver.resolve()), *arguments, *region_arguments(polygons),
+		*(['--initial-path'] if initial_path is not None else [])]
 	if streaming:
 		command += ['--progress-interval', str(progress_interval)]
 	if process_timeout is None and math.isfinite(max_seconds):

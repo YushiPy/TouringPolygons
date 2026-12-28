@@ -25,6 +25,10 @@ The C++ targets are the only solver implementations. The former Python
 prototypes under `packages/convex-tpp/python` and `packages/nonconvex-tpp/python`
 were removed in October 2026; they remain available in Git history. Python is
 used only for benchmark tooling, independent validation and the dashboard.
+`packages/tspn-verifier` (Python and C++) is part of that validation: it checks
+TSPN bounds from a proof file and must never include or import solver code. The
+proofs come from `tpp-tspn-proof` in the non-convex package
+([`tspn-proof-verifier.md`](algorithms/tspn-proof-verifier.md)).
 The unused fenced-TPP Python prototype was also retired; its source remains
 available in Git history.
 

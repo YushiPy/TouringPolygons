@@ -213,7 +213,7 @@ inline std::optional<std::vector<Vector2>> split_witness(const std::vector<const
         const auto &polygon=*regions[k];
         if(polygon.size()<3||polygon.size()>kSplitWitnessVertices)return {};
         double area=0;
-        for(size_t j=0;j<polygon.size();++j)area+=polygon[j].cross(polygon[(j+1)%polygon.size()]);
+        for(size_t j=1;j+1<polygon.size();++j)area+=(polygon[j]-polygon[0]).cross(polygon[j+1]-polygon[0]);
         const double orientation=area>0?1:-1;
         const Vector2 c=contacts[k];
         for(size_t j=0;j<polygon.size();++j) {

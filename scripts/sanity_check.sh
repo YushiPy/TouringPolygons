@@ -177,8 +177,8 @@ tests=(
 	tpp-tspn-tests
 )
 
-# tpp-convex-cetsp: for the end-to-end checks in benchmarks/tests/test_cetsp_cli.py.
-run_step python3 benchmarks/tpp.py build "${tests[@]}" tpp-unordered tpp-convex-cetsp
+# The last two are for benchmarks/tests: test_cetsp_cli.py and test_tspn_proof.py.
+run_step python3 benchmarks/tpp.py build "${tests[@]}" tpp-unordered tpp-convex-cetsp tpp-tspn-proof
 for test in "${tests[@]}"; do
 	run_step ".build/tools/bin/$test"
 done

@@ -123,7 +123,8 @@ ConvexCycleFloatResult tpp_convex_solve_cycle_float_certified(const std::vector<
     }
     if(!reference.is_finite())return finish(ConvexFloatOracleStatus::Unsupported);
     CycleBounds bounds{regions,means,reference,options.max_gap,options.cutoff};
-    auto export_bounds=[&]{result.contacts=bounds.contacts;result.lower_bound=bounds.lower;result.upper_bound=bounds.upper;};
+    bounds.keep_dual=options.retain_dual;
+    auto export_bounds=[&]{result.dual=bounds.dual;result.contacts=bounds.contacts;result.lower_bound=bounds.lower;result.upper_bound=bounds.upper;};
     auto closed_status=[&] {
         export_bounds();
         return bounds.lower>=options.cutoff?ConvexFloatOracleStatus::CutoffReached:ConvexFloatOracleStatus::GapClosed;

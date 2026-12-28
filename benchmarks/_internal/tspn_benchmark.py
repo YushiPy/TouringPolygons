@@ -17,6 +17,7 @@ from benchmark_cases import read_encoded_cases
 from convert_instances import convert_json_case
 from live_progress import LiveStatus
 from unordered_runner import encode_instance, run_unordered_solver
+from regions import any_general, vertex_count as region_vertex_count
 from unordered_validation import validate_cycle
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,7 +75,7 @@ def select_socg_inputs(archive_path, per_stratum=1, seed=None):
                         'source': str(archive_path), 'source_name': name,
                         'source_class': kind, 'size_band': f'{band[0]}-{band[1]}',
                         'polygons': case.polygons, 'meta': case.meta,
-                        'vertex_count': sum(map(len, case.polygons)),
+                        'vertex_count': sum(map(region_vertex_count, case.polygons)),
                     })
                 groups.append(group)
         if seed is None:
@@ -104,7 +105,7 @@ def select_all_socg_inputs(archive_path):
                 'source': str(archive_path), 'source_name': name,
                 'source_class': kind, 'size_band': band_label,
                 'polygons': case.polygons, 'meta': case.meta,
-                'vertex_count': sum(map(len, case.polygons)),
+                'vertex_count': sum(map(region_vertex_count, case.polygons)),
             })
     return selected, counts
 
@@ -191,8 +192,8 @@ def main(argv=None):
         help='Run one isolated B&B strategy instead of the default strategy.')
     parser.add_argument('--cycle-optimization',action='append',choices=('cache','dual','features','lazy','root','branch','one-tree','learn','memo','bound-first','dual-screen','interval','share-bounds','proposal-bound','primal-starts'),default=[],
         help='Enable one native cycle optimization; repeat to combine independently selectable optimizations.')
-    parser.add_argument('--oracle-ablation',action='append',choices=('no-cycle-float','no-float-degenerate','no-cycle-binary-insertion'),default=[],
-        help='Native ablation, for A/B runs of one binary: send cycle calls (no-cycle-float), or path calls with points or segments (no-float-degenerate), straight to the exact path; compute the cyclic insertion screening with exact rationals (no-cycle-binary-insertion).')
+    parser.add_argument('--oracle-ablation',action='append',choices=('no-cycle-float','no-float-degenerate','no-cycle-binary-insertion','no-hole-removal'),default=[],
+        help='Native ablation, for A/B runs of one binary: send cycle calls (no-cycle-float), or path calls with points or segments (no-float-degenerate), straight to the exact path; compute the cyclic insertion screening with exact rationals (no-cycle-binary-insertion); keep the holes that some other region misses instead of filling them (no-hole-removal).')
     parser.add_argument('--progress-interval',type=float,default=60.0,
         help='Seconds between status lines (bounds, calls, queue) of the running tpp-ours instance, also kept in live.json for `tpp.py live`; 0 disables.')
     parser.add_argument('--relative-gap',type=float,default=1e-6)
@@ -426,7 +427,8 @@ def main(argv=None):
                                     result={k:v for k,v in reference_rows[(case_digest,repeat)].items()
                                         if k not in ('name','k','sha256','solver','repeat','validation','gap_closed')}
                                 else:
-                                    process=subprocess.run([str(fekete),'1',str(args.relative_gap),str(external_feasibility),str(spanning)],
+                                    process=subprocess.run([str(fekete),'1',str(args.relative_gap),str(external_feasibility),str(spanning),
+                                        *(['regions'] if any_general(polygons) else [])],
                                         input=encode_instance((0,0),(0,0),polygons,10**8,args.seconds),text=True,capture_output=True,
                                         timeout=args.external_timeout,cwd=runtime)
                                     parsed=[]
@@ -466,7 +468,7 @@ def main(argv=None):
                             result['process_seconds']=time.monotonic()-began
                         row={**result,'name':case['name'],'k':len(polygons),'sha256':case_digest,'solver':backend,'repeat':repeat,
                             'source_class':case.get('source_class'),'size_band':case.get('size_band'),
-                            'vertex_count':case.get('vertex_count',sum(map(len,polygons)))}
+                            'vertex_count':case.get('vertex_count',sum(map(region_vertex_count,polygons)))}
                         validation_began=time.monotonic()
                         row['validation']=validate_cycle(polygons,row.get('path',[]),args.validation_tolerance) if row.get('path') else {'valid':False,'status':'no completed tour'}
                         row['validation_seconds']=time.monotonic()-validation_began

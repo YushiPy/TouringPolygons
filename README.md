@@ -40,6 +40,11 @@ tpp_geometry -> tpp_convex -> optimal_convex_partition -> tpp_nonconvex
 - `tpp_nonconvex`: fixed order with convex decomposition, and the free-order
   branch and bound for the TPP and the TSPN.
 
+`packages/tspn-verifier` is a small standalone program, without any code of the
+solvers, that checks a proof of `L <= OPT <= U` for a TSPN instance in exact
+arithmetic
+([`docs/algorithms/tspn-proof-verifier.md`](docs/algorithms/tspn-proof-verifier.md)).
+
 `packages/steiner-convex-partition` is a standalone research package, linked
 by no solver: Chazelle and Dobkin's minimum convex decomposition with Steiner
 points
@@ -160,53 +165,62 @@ material uses its files.
 ## Reproducing the CTPP paper
 
 The paper *Polynomial-time ε-optimal and exact methods for the closed touring
-polygons problem* (Birgin and Ushijima) and its supplementary material report
-experiments from a single run of revision `9d8a4d5`, tagged `ctpp-paper`.
-Every number in the paper and in the supplement comes from that run, and its
-compact outputs are in
-[`benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11`](benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11).
+polygons problem* (Birgin and Ushijima) reports experiments from a single run
+of revision `a41ca11`, tagged `ctpp-paper-3`. Every number of Section 4, and of
+the appendix of the extended version of the paper that compares three
+implementations for the TPP, comes from that run, and its compact outputs are in
+[`benchmarks/results-saved/paper1-dantzig-a41ca11-2026-12-27`](benchmarks/results-saved/paper1-dantzig-a41ca11-2026-12-27).
+Two earlier versions of the paper used the revisions `25d0bdf`, tagged
+`ctpp-paper-2` ([results](benchmarks/results-saved/paper1-dantzig-25d0bdf-2026-12-26)),
+and `9d8a4d5`, tagged `ctpp-paper`
+([results](benchmarks/results-saved/paper1-dantzig-9d8a4d5-2026-12-11)). The first
+one searched the boundaries in the given order when no polygon is eligible. The
+second one also had other rings of intersecting polygons and called Gurobi only
+once per run.
 
 **Requirements.** Linux on x86-64 (macOS also works, but its times are not
 comparable); GCC 13 or later in C++23 mode (the paper used GCC 14.2 in C++26
 mode); CMake; and, for the comparison with Gurobi and the paths of the
-supplement, Gurobi 13 with a license for the user who runs it, found through
+extended version, Gurobi 13 with a license for the user who runs it, found through
 `GUROBI_HOME` or a standard install under `/opt`. GMP, the Boost headers and
 the Python environment are installed without administrator rights by
 `./scripts/install_dependencies.sh`. The 558 instances of the first set come
 from the archive of Fekete et al. in the submodule `third_party/tspn-socg`,
 checked against its SHA-256.
 
-The tag `ctpp-paper` is the code of the run. The main branch adds what this
-guide describes after it: the steps of our method alone run without Gurobi,
-`--plan` prints the expected time of each step, the summary records the
-Gurobi version, and the per-instance files of `components`, `arithmetic` and
-`cycles-constructions` also have the columns `exact_lower` and `exact_upper`.
-None of these changes the computation, so either revision reproduces the
-numbers.
+The tag `ctpp-paper-3` is the code of the run. The main branch has later changes
+of the method, so use the tag to reproduce the numbers.
 
 **Run.**
 
 ```bash
 git clone --recurse-submodules https://github.com/YushiPy/TouringPolygons.git
 cd TouringPolygons
-git checkout ctpp-paper
+git checkout ctpp-paper-3
 ./scripts/install_dependencies.sh
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8
 python3 benchmarks/tpp.py jobs log paper1-experiments --follow
 ```
 
-`--plan` lists the steps, the output folder and, on the main branch, the time
-of each step in the paper's run, without running anything; `--smoke` runs
-every step on small sizes in under a minute. Without Gurobi, the steps of our
-method alone still run:
+`--plan` lists the steps, the output folder and the expected time of each step,
+without running anything; `--smoke` runs every step on small sizes in under a
+minute. The profile `ctpp` has the steps of Section 4. After it ends, the steps
+of the extended version run in the same folder with `--only`:
+
+```bash
+python3 benchmarks/tpp.py paper1-experiments --workers 8 --only build --only check --only paths-fine \
+  --only paths-rational --only paths-proposals --only paths-anchored --only cycles-constructions --only summary
+```
+
+Without Gurobi, the steps of our method alone still run:
 
 ```bash
 python3 benchmarks/tpp.py paper1-experiments --only build --only check --only components \
   --only components-large --only arithmetic --only cycles-constructions --only summary
 ```
- The run is a
-detached job that survives the end of an SSH session; running the command again
+
+The run is a detached job that survives the end of an SSH session; running the command again
 resumes it, skipping the steps already done. Timing steps use one process per
 physical core, pinned to it on Linux, so `--workers` should not exceed the
 number of performance cores. The output is written to
@@ -214,12 +228,13 @@ number of performance cores. The output is written to
 with the raw results, `summary.json` and `summary.md`, the compact `saved/`
 folder (what `results-saved` keeps), and a `.tar.gz` of the outputs.
 
-**Time.** 1 h 45 min with 8 workers on an Intel Core i9-12900K (the machine of
-the paper) and 1 h 52 min on an AMD Ryzen 7 9700X.
+**Time.** With 8 workers on an Intel Core i9-12900K (the machine of the paper),
+1 h 05 min for the profile `ctpp` and 35 min for the steps of the extended
+version.
 
 **What to expect.** The exact results of our method (states, bounds, lengths,
-certificates and every counter) are deterministic. The same profile on the
-second machine, with GCC 13.3 in C++23 mode and Gurobi 13.0.2, reproduced them
+certificates and every counter) are deterministic. The run of
+`ctpp-paper` on a second machine, an AMD Ryzen 7 9700X with GCC 13.3 in C++23 mode and Gurobi 13.0.2, reproduced them
 bit for bit. Gurobi's objectives changed by up to 6.5e-6 in relative terms
 between the two machines, and so did the shares of its solutions below our
 proved lower bound or with points outside the polygons (49.1% and 76.3% on the
@@ -238,16 +253,11 @@ times are medians of three repetitions):
 | Section 4.3, Table 1 (cuts and closed-form steps) | `components`, `components-large` | `components-per-instance.csv`, `components-large-per-instance.csv` | `rule` (`eligible`, `eligible-nocuts`, `eligible-noclosed`), `ms`, `anchored`, `pieces`, `pieces_cut`, `pieces_searched`, `probes`, `closed_form`, `rational_*` |
 | Section 4.4, Table 2 (Gurobi), exact mode | `cycles`, `cycles-large` | `cycles-per-instance.csv`, `cycles-large-per-instance.csv` | `ours_ms`, `gurobi_ms`, `gurobi_build_ms`, `gurobi_minus_L_rel` (below), `gurobi_outside`, `gurobi_outside_rel` (outside, distance), `certified_status`, `certify_ms` (with certification) |
 | Section 4.4, tolerant mode | `cycles-tolerant`, `cycles-large-tolerant` | `cycles-tolerant-per-instance.csv`, `cycles-large-tolerant-per-instance.csv` | `ours_ms`, `gurobi_ms`, `ours_upper`, `ours_exact_upper` |
-| Supplement, Section S5, Figure S10 and paths against Gurobi | `paths-random` | `summary.json` (`paths_random`), `paths-random-per-instance.csv` | `certified_ms`, `gurobi_ms`, `closed_by`, `gurobi_minus_L_rel` |
-| Supplement, Section S5, constructions alone | `paths-fine`, `paths-rational` | `summary.json` (`paths_fine`, `paths_rational`), `paths-fine-per-instance.csv` | `lazy_ms`, `eager_ms`, `tan_jiang_ms`, `lazy_cones` |
-| Supplement, Table S1 (constructions of the TPP) | `paths-proposals`, `paths-anchored`, `cycles-constructions` | `summary.json` (`paths_proposals`, `paths_anchored`), `cycles-constructions-per-instance.csv` | `rule` (`eligible`, `eligible-eager`, `eligible-tanjiang`, `eligible-tjint`), `ms` |
+| Extended version, appendix on the implementations for the TPP, maps alone | `paths-fine`, `paths-rational` | `summary.json` (`paths_fine`, `paths_rational`), `paths-fine-per-instance.csv` | `lazy_ms`, `eager_ms`, `tan_jiang_ms`, `lazy_cones` |
+| Extended version, same appendix, Table 3 | `paths-proposals`, `paths-anchored`, `cycles-constructions` | `summary.json` (`paths_proposals`, `paths_anchored`), `cycles-constructions-per-instance.csv` | `rule` (`eligible`, `eligible-eager`, `eligible-tanjiang`, `eligible-tjint`), `ms` |
 
-The data of Figure S10 (as MetaPost paths, the format of the paper's figure
-sources, which are not in this repository) come from a run's `summary.json`:
-
-```bash
-python3 benchmarks/tpp.py paper1-figure-data --output data-paths.mp
-```
+In the per-instance files of the CTPP, the column `eligible` says whether the
+instance has an eligible polygon.
 
 To run the paper's method on other instances, `tpp-convex-cycle-sequences
 INPUT.json REPETITIONS SECONDS solo` (built by the `build` step) reads
@@ -315,9 +325,16 @@ Two definitions are needed to read these files:
 
 ## License
 
-Copyright (c) 2025–2026 Gabriel Freire Ushijima. Licensed under the
-[PolyForm Strict License 1.0.0](LICENSE.md): the code may be used for
-noncommercial purposes, including research, study and the reproduction of the
-published results, but not distributed or modified. Third-party code and data
-keep their own terms; see [`docs/third-party.md`](docs/third-party.md).
+Copyright (c) 2025–2026 Gabriel Freire Ushijima.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License in [`LICENSE`](LICENSE)
+for more details.
+
+Third-party code and data keep their own terms; see
+[`docs/third-party.md`](docs/third-party.md).
 

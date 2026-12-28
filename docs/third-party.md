@@ -1,8 +1,8 @@
 # Third-party repositories and data
 
-The repository is licensed under the PolyForm Strict License 1.0.0
-([`LICENSE.md`](../LICENSE.md)). The following parts are not covered by it and
-keep their original terms:
+The repository is licensed under the GNU General Public License, version 3 or
+(at your option) any later version ([`LICENSE`](../LICENSE)). The following
+parts are not covered by it and keep their original terms:
 
 - the submodule `third_party/tspn-socg`, a fork of the solver of Fekete et al.
   under the MIT license (below), and `benchmarks/suites/fekete-instances.bin`,
@@ -18,6 +18,18 @@ Dror et al., Tan and Jiang and Fekete et al. through files under
 `docs/bibliography/`. That folder holds local working copies of those papers
 and is not distributed; read the papers from their publishers (references in
 [`README.md`](../README.md#references)).
+
+## The optimal convex partition
+
+`packages/optimal-convex-partition` is a standalone C++ port of
+`CGAL::optimal_convex_partition_2`, from CGAL's 2D Polygon Partitioning package
+(Partition_2, distributed under the GPL, version 3 or later, or a commercial
+license), which implements the dynamic program of Greene (1983). The port
+follows CGAL's implementation, including its output order, and changes its
+visibility test for collinear vertices. It is distributed, as the rest of the
+repository, under the GPL, version 3 or later. No build of the solver links
+CGAL; only the optional parity tool `tpp-compare-cgal-partition` does, when CGAL
+is installed.
 
 ## The Fekete et al. solver
 

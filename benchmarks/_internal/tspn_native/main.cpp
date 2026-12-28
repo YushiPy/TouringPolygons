@@ -23,15 +23,32 @@ private:
 
 int main(int argc,char **argv) {
     try {
-        if(argc!=5)throw std::invalid_argument("expected repetitions relative-gap feasibility-tolerance spanning-tolerance");
+        // An optional "regions" reads tpp-unordered's --regions format. The external
+        // solver accepts polygons with holes but one connected polygon per site.
+        if(argc!=5&&!(argc==6&&std::string(argv[5])=="regions"))
+            throw std::invalid_argument("expected repetitions relative-gap feasibility-tolerance spanning-tolerance [regions]");
+        const bool regions=argc==6;
         const int repeats=std::stoi(argv[1]);const double gap=std::stod(argv[2]),feas=std::stod(argv[3]);
         double sx,sy,tx,ty,seconds;size_t n,calls;
         if(!(std::cin>>sx>>sy>>tx>>ty>>n>>calls>>seconds))throw std::invalid_argument("instance header");
         std::vector<tspn::SiteVariant> sites;
+        auto read_ring=[] {
+            size_t m;if(!(std::cin>>m))throw std::invalid_argument("vertex count");
+            std::vector<tspn::Point> ring;
+            for(size_t j=0;j<m;++j){double x,y;if(!(std::cin>>x>>y))throw std::invalid_argument("coordinates");ring.emplace_back(x,y);}
+            return ring;
+        };
         for(size_t i=0;i<n;++i) {
-            size_t m;std::cin>>m;std::vector<tspn::Point> ring;
-            for(size_t j=0;j<m;++j){double x,y;std::cin>>x>>y;ring.emplace_back(x,y);}
+            size_t components=1,holes=0;
+            if(regions&&!(std::cin>>components))throw std::invalid_argument("component count");
+            if(components!=1)throw std::invalid_argument("the external solver takes one polygon per site");
+            const auto ring=read_ring();
             tspn::Polygon polygon;polygon.outer().assign(ring.begin(),ring.end());
+            if(regions&&!(std::cin>>holes))throw std::invalid_argument("hole count");
+            for(size_t h=0;h<holes;++h) {
+                const auto hole=read_ring();
+                polygon.inners().emplace_back(hole.begin(),hole.end());
+            }
             boost::geometry::correct(polygon);sites.push_back(std::move(polygon));
         }
         tspn::constants::set_float_parameter("FEASIBILITY_TOLERANCE",feas);

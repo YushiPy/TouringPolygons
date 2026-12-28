@@ -306,6 +306,17 @@ python3 benchmarks/tpp.py verify-socp \
   --reference-python third_party/tspn-socg/.venv/bin/python
 ```
 
+Para o TSPN, `tspn-proof` resolve cada instância, escreve uma prova de
+`L <= OPT <= U` e a confere com o verificador independente (aritmética exata,
+sem código do solver; ver `docs/algorithms/tspn-proof-verifier.md`). As provas
+ficam em `workspace/experiments/NOME`, e repetir o comando com um limite maior
+retoma só o que falta:
+
+```bash
+python3 benchmarks/tpp.py tspn-proof INSTANCIAS.zip --name NOME --prove-seconds 60 --workers 2
+python3 benchmarks/tpp.py tspn-proof --name NOME --summary
+```
+
 Para comparar com o paper, que resolve o TSPN de ciclo livre, use as mesmas
 regiões sem depósito em `tspn-benchmark --inputs` (JSON com `instances`, cada uma
 com `name` e `polygons`); o modo ciclo aceita pontos e segmentos. Resumo da
@@ -382,6 +393,47 @@ Veja o [contrato e as tolerâncias](../docs/algorithms/unordered-tpp.md#referên
 `verification.json` registra resultados, status numérico da referência e as
 validações independentes dos caminhos. Uma execução curta de `free-order-run`
 pode terminar por tempo/chamadas; consulte `exact`, limites e `termination`.
+
+## Mapa-múndi (TSPN com países)
+
+`tpp.py world-countries` monta, a partir dos ZIPs admin-0 countries do Natural
+Earth 5.1.1 (domínio público, `naciscdn.org/naturalearth/<escala>/cultural/`),
+instâncias TSPN para `tspn-benchmark --inputs`: ciclo fechado, ordem livre, sem
+ponto fixo. Cada país é a feição-sede da sua soberania (`ADMIN == SOVEREIGNT`,
+sem as `Indeterminate`, como a Antártida), mais Palestina e Saara Ocidental;
+Taiwan é unidade própria no ponto de vista padrão do Natural Earth;
+dependências ficam fora. Cada país é **uma região com várias componentes e
+furos** ([contrato](../docs/algorithms/tspn.md#holes-and-disconnected-regions)):
+as partes de pelo menos 1000 km² (sempre a maior), as partes que ficam num furo
+de outro país (enclaves, como Madha, de Omã, nos Emirados) e todos os furos das
+partes mantidas. Países-ilha com menos de 5000 km² saem. A projeção é Equal
+Earth (EPSG:8857), e cada parte é simplificada com seus furos por Douglas–Peucker
+com topologia preservada (20 km por padrão), com a tolerância reduzida à metade
+até que os anéis sejam simples e os furos fiquem estritamente dentro e
+disjuntos. `--subsets continents`, `--subsets subregions` e `--subsets unions`
+acrescentam uma instância por continente, por sub-região (campos `CONTINENT` e
+`SUBREGION`) e pelas uniões Américas e Afro-Eurásia, cada uma com pelo menos
+dois países, nas coordenadas do mapa inteiro. O tour minimiza o
+comprimento euclidiano no plano da projeção, não o geodésico, e o mapa é
+cortado no antimeridiano.
+
+```bash
+mkdir -p benchmarks/workspace/regions/natural-earth-5.1.1
+curl -fL -o benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip https://naciscdn.org/naturalearth/50m/cultural/ne_50m_admin_0_countries.zip
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --subsets continents --subsets subregions --subsets unions
+python3 benchmarks/tpp.py tspn-benchmark --solver ours --inputs benchmarks/workspace/runs/world-countries/inputs/inputs.json --output benchmarks/workspace/runs/world-countries/tspn --seconds 60 --external-timeout 120 --repetitions 1 --relative-gap 1e-3 --max-calls -1 --cycle-optimization cache --cycle-optimization features --cycle-optimization root --cycle-optimization interval
+python3 benchmarks/tpp.py world-countries benchmarks/workspace/regions/natural-earth-5.1.1/ne_50m_admin_0_countries.zip --output benchmarks/workspace/runs/world-countries/inputs --figure benchmarks/workspace/runs/world-countries/tspn
+```
+
+A conversão grava `inputs.json`, `polygons-<escala>.csv` (um país por linha:
+partes, enclaves e furos mantidos, vértices, tolerância, reparo),
+`holes-<escala>.csv` (um furo por instância: se o solver o preenche e que
+regiões entram nele) e `manifest.json` (SHA-256 dos ZIPs e contagens por
+instância). O solver preenche um furo assim que alguma outra região fica fora
+dele (Lema do preenchimento, teste por caixas), então com três ou mais países
+nenhum furo do mapa sobrevive, nem o de Lesoto; `--oracle-ablation
+no-hole-removal` do `tspn-benchmark` os mantém, para comparação. `--figure`
+desenha cada tour de uma execução sobre todas as feições da fonte.
 
 ## Campanha sintética
 
@@ -844,9 +896,9 @@ Cada solver é julgado pelo próprio critério: "resolvida" é o `is_optimal` do
 ## Artigo 1 (CTPP)
 
 O guia de reprodução do artigo, em inglês, está no [README principal](../README.md#reproducing-the-ctpp-paper):
-a tag `ctpp-paper`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
+a tag `ctpp-paper-3`, o comando, os requisitos, o tempo e de qual CSV e coluna vem cada
 tabela. O resumo da rodada do artigo está em
-[`results-saved/paper1-dantzig-9d8a4d5-2026-12-11`](results-saved/paper1-dantzig-9d8a4d5-2026-12-11).
+[`results-saved/paper1-dantzig-a41ca11-2026-12-27`](results-saved/paper1-dantzig-a41ca11-2026-12-27).
 
 ```bash
 python3 benchmarks/tpp.py paper1-experiments --profile ctpp --workers 8 --plan
@@ -855,11 +907,11 @@ python3 benchmarks/tpp.py jobs log paper1-experiments --follow
 ```
 
 A lógica vive em `benchmarks/_internal/paper1_experiments.py` (etapas e perfis) e
-`paper1_cycles.py` (as etapas de ciclos). O perfil `ctpp` roda exatamente o que o artigo e o
-suplemento relatam: `build`, `check`, `paths-random`, `paths-fine`, `paths-rational`,
-`paths-proposals`, `paths-anchored`, `cycles`, `cycles-tolerant`, `cycles-large`,
-`cycles-large-tolerant`, `components`, `components-large`, `arithmetic`,
-`cycles-constructions` e `summary`. Os outros perfis e etapas (`paper`, `notes-0912`,
+`paper1_cycles.py` (as etapas de ciclos). O perfil `ctpp` roda exatamente o que o artigo
+relata: `build`, `check`, `components`, `components-large`, `arithmetic`, `cycles`,
+`cycles-tolerant`, `cycles-large`, `cycles-large-tolerant` e `summary`. As etapas da versão
+estendida (`paths-fine`, `paths-rational`, `paths-proposals`, `paths-anchored` e
+`cycles-constructions`) rodam com `--only`. Os outros perfis e etapas (`paper`, `notes-0912`,
 `scaling`, o B&B, as capturas, `bound-grid` etc.) respondem a perguntas de rascunhos
 anteriores e não alimentam o artigo submetido; `--help` lista todos.
 
@@ -873,6 +925,34 @@ Linux. A saída fica em `workspace/experiments/paper1/<host>-<commit>/` (ou em `
 `python3 benchmarks/tpp.py paper1-cycles` roda só os ciclos do primeiro conjunto (as 558
 instâncias do Fekete, k ∈ {4, 8, 16, 32}) contra o Gurobi, fora da campanha; `--plan`,
 `--smoke`, `--limit N` e `--seconds S` funcionam como acima.
+
+## Artigo 2 (TSPN)
+
+Todos os experimentos do artigo 2 (B&B para o TSPN com vizinhanças poligonais) numa só
+revisão e numa só máquina, num comando que retoma de onde parou:
+
+```bash
+python3 benchmarks/tpp.py paper2-experiments --profile tspn --plan
+python3 benchmarks/tpp.py paper2-experiments --profile tspn
+python3 benchmarks/tpp.py jobs log paper2-experiments --follow
+```
+
+A lógica vive em `benchmarks/_internal/paper2_experiments.py` e reutiliza
+`fekete_reference.py` (configurações A, B e C e o validador dos tours), `paula_campaign.py`,
+`smoothed_instances.py`, `world_countries.py` e a captura e réplica do oráculo de
+`paper1_experiments.py`. Etapas, na ordem: `build`, `check`, `fekete-ours` (C, 3 × 300 s,
+900 s nas abertas e até 24 h nas que restarem), `fekete-theirs` (A sozinha e B, 3 × 300 s e
+900 s nas abertas), `fekete-holes` (as 52 instâncias com buracos do arquivo sem
+simplificação), `paula` (as 235 de Birgin e Ertel), `paula-long` (as abertas, via
+`paula-campaign`), `sao-paulo` (sozinha, 8 threads), `smoothed`, `world`, `scaling`,
+`ablation`, `oracle-gurobi` e `summary`; o docstring do módulo dá cada protocolo. O perfil
+recusa uma árvore com mudanças não commitadas (`--smoke` aceita). `--plan` imprime as
+execuções e o pior caso de cada etapa (todas no limite, conjuntos abertos como nas rodadas
+anteriores) e o tempo das rodadas anteriores, quando conhecido. A saída fica em
+`workspace/experiments/paper2/<host>-<commit>/`; o `summary` grava `summary.json`, os CSVs
+por etapa e `saved/paper2-<host>-<commit>-<data>/` (o que vai para `results-saved/`, com um
+rascunho da seção do README). As entradas da Paula e de São Paulo são locais: só agregados
+e resultados por instância entram em `results-saved/`.
 
 ## Preservação de resultados
 

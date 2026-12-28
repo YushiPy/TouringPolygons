@@ -1192,6 +1192,17 @@ void check_lower_dimensional_regions() {
     std::cout<<"Passed seven analytic point/segment cases, initial paths and two-thread checks.\n";
 }
 
+// The binary64 convex construction meets a nonfinite virtual point here: the
+// oracle must take its rational construction (it used to end the process).
+void check_nonfinite_virtual_point() {
+	UnorderedTppSolveOptions options;
+	options.max_calls = 100000;
+	const auto r = tpp_nonconvex_unordered_solve({4, 11}, {15, 1}, {{{5, 2}}, {{4, 13}, {2, 17}, {6, 17}},
+		{{14, 10}, {10, 10}, {10, 14}}, {{13, 17}, {9, 13}, {11, 12}}, {{1, 5}, {-2, 3}, {-2, 2}}}, options);
+	if (!r.exact || std::abs(r.upper_bound - 34.786047424377081) > 1e-6)
+		throw std::runtime_error("The search with a nonfinite virtual point did not close.");
+}
+
 int main() {
 	try {
         check_prepared_contacts();check_relocation_and_zero_dual();
@@ -1204,6 +1215,7 @@ int main() {
 		check_progress_reports();
 		check_initial_heuristic_strategies();
 		check_intra_instance_threads();
+		check_nonfinite_virtual_point();
 		check_float_oracle();
 		check_float_degenerate();
 		check_endpoint_portfolio();
